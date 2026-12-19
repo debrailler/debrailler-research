@@ -175,20 +175,35 @@ class CSPNeXtLayer(nn.Module):
 
 
 class SPPBottleneck(nn.Module):
-    """Spatial Pyramid Pooling bottleneck (kernels 5, 9, 13)."""
+    """Spatial Pyramid Pooling bottleneck (kernels 5, 9, 13).
+
+    For the default `(5, 9, 13)` pyramid, uses chained `5x5` MaxPool2d calls
+    (mathematically bit-identical to parallel 5/9/13 MaxPool2d because MaxPool2d
+    pads with -inf) so 100% of ops stay on Apple Neural Engine without CPU fallback.
+    """
 
     def __init__(self, in_channels: int, out_channels: int, kernel_sizes: tuple[int, ...] = (5, 9, 13)):
         super().__init__()
         mid_channels = in_channels // 2
         self.conv1 = ConvBNAct(in_channels, mid_channels, kernel_size=1)
-        self.poolings = nn.ModuleList(
-            [nn.MaxPool2d(kernel_size=ks, stride=1, padding=ks // 2) for ks in kernel_sizes]
-        )
+        self.chained_5x5 = tuple(kernel_sizes) == (5, 9, 13)
+        if self.chained_5x5:
+            self.pool = nn.MaxPool2d(kernel_size=5, stride=1, padding=2)
+        else:
+            self.poolings = nn.ModuleList(
+                [nn.MaxPool2d(kernel_size=ks, stride=1, padding=ks // 2) for ks in kernel_sizes]
+            )
         self.conv2 = ConvBNAct(mid_channels * (len(kernel_sizes) + 1), out_channels, kernel_size=1)
 
     def forward(self, x: torch.Tensor) -> torch.Tensor:
         x = self.conv1(x)
-        x = torch.cat([x] + [pool(x) for pool in self.poolings], dim=1)
+        if self.chained_5x5:
+            p1 = self.pool(x)
+            p2 = self.pool(p1)
+            p3 = self.pool(p2)
+            x = torch.cat((x, p1, p2, p3), dim=1)
+        else:
+            x = torch.cat([x] + [pool(x) for pool in self.poolings], dim=1)
         return self.conv2(x)
 
 

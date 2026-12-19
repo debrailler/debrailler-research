@@ -102,11 +102,27 @@ def test_stage1_torchscript_dynamic_960_and_1280() -> None:
 
 
 def test_clean_light_rtmdet_contract() -> None:
+    from debrailler_train.clean_rtmdet import SPPBottleneck
+
     model = CleanRTMDetS(nc=63).eval()
     with torch.inference_mode():
         decoded, raw = model(torch.zeros(1, 3, 1024, 1024))
     assert tuple(decoded.shape) == (1, 67, 21504)
     assert len(raw[0]) == 3 and len(raw[1]) == 3
+
+    # Verify ANE-friendly chained 5x5 SPPBottleneck is bit-identical to parallel (5, 9, 13) MaxPool2d
+    spp = SPPBottleneck(64, 64).eval()
+    x = torch.randn(1, 64, 8, 20, generator=torch.Generator().manual_seed(99)) - 1.5
+    with torch.inference_mode():
+        y_chained = spp(x)
+        h = spp.conv1(x)
+        y_parallel = spp.conv2(
+            torch.cat(
+                [h, torch.nn.functional.max_pool2d(h, 5, 1, 2), torch.nn.functional.max_pool2d(h, 9, 1, 4), torch.nn.functional.max_pool2d(h, 13, 1, 6)],
+                dim=1,
+            )
+        )
+    assert torch.equal(y_chained, y_parallel)
     _assert_zero_ultralytics()
 
 
