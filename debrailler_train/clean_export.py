@@ -12,6 +12,7 @@ from __future__ import annotations
 
 import argparse
 import hashlib
+import re
 import tempfile
 from pathlib import Path
 from typing import Any
@@ -258,6 +259,20 @@ def export_coreml(
     }
 
 
+def _remove_onnx_source_traces(graph: Any) -> None:
+    """Drop PyTorch node diagnostics with source paths. Preserve other metadata and order."""
+    for node in graph.node:
+        for i in reversed(range(len(node.metadata_props))):
+            entry = node.metadata_props[i]
+            if entry.key == "pkg.torch.onnx.stack_trace" and re.search(r'File "[^"\n]*[/\\][^"\n]+"', entry.value):
+                del node.metadata_props[i]
+        for attr in node.attribute:
+            if attr.HasField("g"):
+                _remove_onnx_source_traces(attr.g)
+            for subgraph in attr.graphs:
+                _remove_onnx_source_traces(subgraph)
+
+
 def export_printed_onnx(
     output: Path,
     *,
@@ -293,9 +308,12 @@ def export_printed_onnx(
             output_names=["probabilities"],
         )
         assert prog is not None
-        prog.save(str(output))
+        graph = prog.model_proto
 
-    graph = onnx.load(str(output))
+    # Strip machine-specific traceback paths before writing any model bytes.
+    _remove_onnx_source_traces(graph.graph)
+    for function in graph.functions:
+        _remove_onnx_source_traces(function)
     meta = {
         "input_multiple": "32",
         "debrailler.checkpoint.sha256": digest,

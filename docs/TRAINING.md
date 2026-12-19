@@ -104,6 +104,8 @@ Inspect the validation metrics and gates in both JSON files. The saved run used 
 
 ## Export
 
+The original v4 exporter at `87110866eeae17c1b695a5e7afde35c691af2e12` retained local source paths in Document ONNX diagnostics. The current exporter removes only path-bearing `pkg.torch.onnx.stack_trace` entries from nodes before saving. This changes the ONNX file hash while preserving the graph, weights, checkpoint digest and license metadata. The Core ML export path is unchanged.
+
 The printed reader supports ONNX. For Core ML, install `requirements-export-macos.txt`. Add `--verify-macos` on Apple Silicon to compare reader probabilities and detector confidence against PyTorch.
 
 ```sh
