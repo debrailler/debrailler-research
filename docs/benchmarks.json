@@ -1,0 +1,253 @@
+{
+  "schema_version": 1,
+  "measured_on": "2026-12-19",
+  "scope": "Descriptive local replays. Documents were seen by brailletools. The supplementary English text comparison uses BrailleQwen development data. No independent generalization estimate.",
+  "metric": "Pooled CER (%) = 100 × total Levenshtein edits / total normalized reference characters. Lower is better.",
+  "exact": "Number of images with zero edits.",
+  "no_read": "Number of empty normalized outputs including failed calls. Each costs the entire reference length in deletions.",
+  "failed": "Number of failed reader calls, included in no_read.",
+  "input": "Identical EXIF-oriented RGB pixels per input. Whole supplied images, no reference crops.",
+  "retries": "One call per image. No external retry. Core may retry orientation internally; Signs falls back to a whole-frame Stage-2 pass when Stage 1 returns zero regions (accepted only at 2+ decoded cells).",
+  "platform": "Manjaro Linux x86-64, Python 3.13.14, Pillow 13.0.0",
+  "latency": "Not compared across runtimes.",
+  "readers": {
+    "document": {
+      "label": "Debrailler v4-Clean",
+      "version": "v0.2.0-rc.1",
+      "source": "https://github.com/debrailler/debrailler-core/tree/d8072f760b6164c53efbedc10bb7870cceac5e8e",
+      "runtime": "C++/Rust Core, OpenCV 5.1.0, OpenCV DNN 5.0.0 CPU FP32",
+      "weights": "HybridBraille.onnx",
+      "weight_sha256": "706056f5301763fa6a493074f62414b1112cd8e65b1023c945516cf137b03cd2"
+    },
+    "brailletools": {
+      "label": "brailletools",
+      "version": "@brailletools/brailleocr-web 0.1.0",
+      "source": "https://github.com/brailletools/brailleocr/tree/1a4194f3546c6d35e87d816b382a4d231ad6c2b6",
+      "runtime": "Node 24.14.1, onnxruntime-web 1.27.0 CPU",
+      "weights": "https://github.com/brailletools/dataset/tree/1b0db31c2fc5a1bdcd98414e1b21fdf71cc763b0/models",
+      "model_version": "v0.2.0",
+      "detector_sha256": "9fa711051889fb4a5cc0bda53c99c29a39a87b8f9c6c18e4719e6f6e2c66038c",
+      "classifier_sha256": "59bac1eb583c2a580db801f12ea9fa97d0d1f4c9182bb48589a17be6a48fb9db"
+    },
+    "signs": {
+      "label": "Debrailler v4-Clean",
+      "version": "v0.2.0-rc.1",
+      "source": "https://github.com/debrailler/debrailler-research/tree/3c3c44f72db99835c41b5cbf60cb3e2f2d8500de",
+      "runtime": "PyTorch 2.15.0+cu132 FP32, TF32 off",
+      "weights": "Stage 1, factorized and hybrid checkpoints pinned by reader-settings.json",
+      "settings_sha256": "ba8cf39d7c0714fb83197361d5a5a168c050840d29cb60d677b87869ce5e54cf"
+    },
+    "legacy": {
+      "label": "Debrailler v3.5 (private)",
+      "version": "v3.5 Accurate",
+      "source": "Private research code bf70771adafe9633279d348f7447db896a0fb736",
+      "runtime": "PyTorch 2.15.0+cu132 FP32, TF32 off, Ultralytics 8.4.208",
+      "settings_sha256": "5823378701b43f6a169bd88e075f52080a0841e7f47dbfcf419b87881d08c611",
+      "weights": "Original private checkpoints. Unavailable in this repository."
+    },
+    "s1_qwen": {
+      "label": "Stage 1 + BrailleQwen-2B",
+      "version": "Debrailler Stage 1 (v0.2.0-rc.1) + BrailleQwen-2B eb4acae",
+      "source": "https://huggingface.co/ai4bharat/BrailleQwen-2B/tree/eb4acaebb027b7c4aa9e73a6e62cb6c7755898d0",
+      "runtime": "Debrailler Stage 1 FP32 crops -> Transformers 5.26.0, PyTorch 2.15.0+cu132 BF16, greedy, 256 tokens",
+      "weight_sha256": "f525727ead20a6af2d619394648f0e4d2b6788fe4203eb1dc3d89dba0cba0374"
+    },
+    "qwen": {
+      "label": "BrailleQwen-2B",
+      "version": "eb4acaebb027b7c4aa9e73a6e62cb6c7755898d0",
+      "source": "https://huggingface.co/ai4bharat/BrailleQwen-2B/tree/eb4acaebb027b7c4aa9e73a6e62cb6c7755898d0",
+      "runtime": "Transformers 5.26.0, PyTorch 2.15.0+cu132 BF16, greedy, 256 tokens",
+      "weight_sha256": "f525727ead20a6af2d619394648f0e4d2b6788fe4203eb1dc3d89dba0cba0374"
+    }
+  },
+  "normalization": {
+    "braille": "Six-dot Unicode Braille, one space per word gap, blank lines dropped and single line breaks retained.",
+    "english": "English print, lowercase, whitespace collapsed and trimmed, punctuation retained."
+  },
+  "slices": [
+    {
+      "id": "documents",
+      "task": "Document",
+      "label": "Documents · seen by brailletools",
+      "status": "measured",
+      "dataset": "AngelinaDataset v1.1 · uploaded test",
+      "source": "https://github.com/IlyaOvodov/AngelinaDataset/tree/e13038d483bb58e17046d640e078dc4768276e9b/uploaded",
+      "roster_sha256": "1bfdba73c5e36a11295514d5c16aa9d4d3c932837c4e1769f49cfad43b92298d",
+      "platform": "AMD Ryzen 7 5800X3D CPU, NumPy 2.5.4",
+      "unit": "photo",
+      "normalization": "braille",
+      "n": 50,
+      "reference_characters": 15341,
+      "excluded": 0,
+      "scope": "All 50 photos were marked seen by brailletools. Unrectified inputs with lines derived from annotated boxes. Core includes the numeric-prefix orientation bigram fix.",
+      "rows": [
+        {
+          "reader": "document",
+          "edits": 542,
+          "cer_pct": 3.53,
+          "exact": 5,
+          "no_read": 0,
+          "failed": 0,
+          "internal_orientation_retries": 2
+        },
+        {
+          "reader": "brailletools",
+          "edits": 1226,
+          "cer_pct": 7.99,
+          "exact": 5,
+          "no_read": 0,
+          "failed": 0,
+          "internal_orientation_retries": 0
+        }
+      ],
+      "data_terms": "Ilya G. Ovodov, AngelinaDataset, CC BY 4.0. References derived from annotated boxes.",
+      "seen_by": [
+        "brailletools"
+      ],
+      "independent_holdout": false
+    },
+    {
+      "id": "signs",
+      "task": "Signs",
+      "label": "Signs",
+      "status": "measured",
+      "dataset": "NSCR · test",
+      "source": "https://doi.org/10.57760/sciencedb.j00188.00007",
+      "roster_sha256": "c514008c817a7e0a895c09e648b6d4b350e8cda47fe194960cf4f12a06765f92",
+      "platform": "NVIDIA RTX 5080, CUDA 13.2, NumPy 2.5.4",
+      "unit": "scene",
+      "normalization": "braille",
+      "n": 112,
+      "reference_characters": 1107,
+      "excluded": 0,
+      "scope": "Previously evaluated full natural scenes, 109 groups. Previous private model replayed with its app settings. No translation.",
+      "rows": [
+        {
+          "reader": "signs",
+          "edits": 144,
+          "cer_pct": 13.01,
+          "exact": 64,
+          "no_read": 3,
+          "failed": 0
+        },
+        {
+          "reader": "legacy",
+          "edits": 158,
+          "cer_pct": 14.27,
+          "exact": 61,
+          "no_read": 2,
+          "failed": 0
+        }
+      ],
+      "groups": 109,
+      "segments": 232,
+      "data_terms": "CC BY-NC-ND 4.0, local research only. No fixture data included.",
+      "independent_holdout": false
+    },
+    {
+      "id": "english_scenes",
+      "task": "English signs",
+      "label": "Signs · NSCR English (shared Stage-1 crops)",
+      "status": "measured",
+      "dataset": "NSCR · test (Grade 1 English subset)",
+      "source": "https://doi.org/10.57760/sciencedb.j00188.00007",
+      "roster_sha256": "be443a673294cd43e9c0646ed116fb5cba820ad45aa4a593a3761cd9593fb872",
+      "platform": "NVIDIA RTX 5080, CUDA 13.2, NumPy 2.5.5",
+      "unit": "scene",
+      "normalization": "english",
+      "language": "en",
+      "grade": 1,
+      "n": 36,
+      "groups": 36,
+      "reference_characters": 270,
+      "excluded": 0,
+      "scope": "All 36 clean full-scene uncontracted English and numeric signs in NSCR test (36 distinct groups). Debrailler Stage 1 locates Braille regions and supplies identical padded crops to both Debrailler Stage 2 and BrailleQwen-2B (visually audited for zero printed-text leakage; 2 scenes included a Stage-1 false-positive box, one rejected by Debrailler Stage 2).",
+      "rows": [
+        {
+          "reader": "signs",
+          "edits": 14,
+          "cer_pct": 5.19,
+          "exact": 30,
+          "no_read": 0,
+          "failed": 0
+        },
+        {
+          "reader": "s1_qwen",
+          "edits": 11,
+          "cer_pct": 4.07,
+          "exact": 30,
+          "no_read": 0,
+          "failed": 0
+        }
+      ],
+      "data_terms": "CC BY-NC-ND 4.0, local research only. No fixture data included.",
+      "independent_holdout": false,
+      "metric": "Pooled English text CER (%)"
+    },
+    {
+      "id": "packaging",
+      "task": "Signs",
+      "label": "Packaging",
+      "status": "not_tested",
+      "n": 0,
+      "unit": "photo",
+      "scope": "Three verified training images and one validation image in two audited Commons categories. No independent packaging test.",
+      "rows": [],
+      "audit": {
+        "category_photos": 9,
+        "verified_full_scene_labels": 4,
+        "training": 3,
+        "validation": 1
+      },
+      "independent_holdout": false
+    },
+    {
+      "id": "english_g1",
+      "task": "English transcription",
+      "label": "Supplement · BrailleBench Grade 1",
+      "status": "measured",
+      "dataset": "BrailleBench",
+      "source": "https://github.com/Kartik0806/BrailleBench/tree/04a075a3cea8a72d635e5ea9dbe142c0673ebb1f/real-braille-images/benchmark",
+      "roster_sha256": "155a17d478bf00a0c1a53c41dd022423b58cedd2152f5b093faa6b09041f7265",
+      "platform": "NVIDIA RTX 5080, CUDA 13.2, NumPy 2.5.5",
+      "unit": "strip",
+      "normalization": "english",
+      "language": "en",
+      "grade": 1,
+      "n": 215,
+      "reference_characters": 2593,
+      "excluded": 0,
+      "scope": "Every Grade 1 strip. BrailleQwen used BrailleBench as a development set when designing synthetic training data. No benchmark images or labels were used for fine-tuning. Debrailler previously evaluated this set.",
+      "rows": [
+        {
+          "reader": "signs",
+          "edits": 318,
+          "exact": 137,
+          "no_read": 1,
+          "failed": 0,
+          "cer_pct": 12.26
+        },
+        {
+          "reader": "qwen",
+          "edits": 59,
+          "exact": 189,
+          "no_read": 0,
+          "failed": 0,
+          "cer_pct": 2.28
+        }
+      ],
+      "data_terms": "Redistribution license unspecified at this revision. No fixture data included.",
+      "supplementary": true,
+      "independent_holdout": false,
+      "development_set_for": [
+        "qwen"
+      ],
+      "model_card": "https://huggingface.co/ai4bharat/BrailleQwen-2B#braillebench-development-set",
+      "metric": "Pooled English text CER (%)",
+      "input": "Identical whole RGB strips, no supplied boxes. Debrailler Signs detects regions and falls back to a whole-frame Stage-2 read (requiring 2+ decoded cells) when Stage 1 returns zero regions. BrailleQwen processes the entire strip.",
+      "translation": "Debrailler uses Liblouis 3.39.0 en-ueb-g1.ctb. BrailleQwen receives no grade hint and directly emits English text.",
+      "retries": "Built-in 2-cell whole-frame fallback when Stage 1 returns zero regions (0/158 FPs across negative pools). The Signs detector retains its conditional second scale.",
+      "generation_limit_hits": 0
+    }
+  ]
+}
