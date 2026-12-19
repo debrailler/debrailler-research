@@ -1,0 +1,12 @@
+# Clean-room training, calibration, evaluation & ONNX export (zero Ultralytics).
+torch>=2.4
+torchvision>=0.19
+timm>=1.0.20
+safetensors>=0.4.5
+numpy>=1.26
+scipy>=1.13
+Pillow>=10.4
+opencv-python-headless>=4.10
+onnx>=1.17
+onnxscript>=0.2
+pytest>=8.0

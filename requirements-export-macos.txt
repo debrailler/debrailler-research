@@ -1,0 +1,3 @@
+# Optional macOS / Linux Core ML FP16 export & Apple Neural Engine verification.
+-r requirements-train.txt
+coremltools>=9.0
