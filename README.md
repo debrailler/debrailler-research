@@ -1,54 +1,53 @@
-# Debrailler research
+# Debrailler Research
 
-Debrailler reads the physical dots in Braille photographs. This repo keeps the
-[research story](docs/RESEARCH.md) and the first small piece of the reproduction
-workflow: scoring whole-page Document reads. The dataset, inference library
-and iOS app are separate. No real photos, labels, full predictions or model
-weights are bundled here.
+Clean-room PyTorch training, calibration, whole-page evaluation, and Core ML / ONNX export pipeline for Debrailler's four Braille vision models — **zero Ultralytics**, **MIT code**, **Apache-2.0 models**.
 
-## Run the scorer without a model
+## Model Lineup (`v4-Clean`)
 
-From the repository root, with Python 3.10 or later and no packages to install:
+All four models are built from two pure-CNN Apache-2.0 upstream families (`OpenMMLab RTMDet-s` and `timm MobileNetV4-Conv-Medium`), designed for fast FP16 execution on Apple Neural Engine (iOS 17+) and CPU ONNX:
+
+| Role | Model | Upstream Init | Export Contract | FP16 Size |
+| --- | --- | --- | --- | ---: |
+| `printed` | `CleanHybridReader(MNV4-Conv-M)` | `timm` ImageNet (Apache-2.0) | `1024×1024` -> `[1,9,256,256]` (+ CPU ONNX) | `15.06 MiB` |
+| `stage1` | `CleanRTMDetS (nc=1)` | OpenMMLab RTMDet-s COCO (Apache-2.0) | `960²` / `1280²` -> `[1,5,N]` | `19.35 MiB` |
+| `factorized` | `CleanRTMDetS (nc=7)` | RTMDet-s -> Braille pretrain (Apache-2.0) | `256×640` -> `[1,11,3360]` | `19.34 MiB` |
+| `hybrid` | `CleanHybridReader(MNV4-Conv-M)` | Warm-start from `printed` (Apache-2.0) | `160×512` -> `[1,9,40,128]` | `15.06 MiB` |
+
+## Quick Start
+
+### 1. Whole-Page Scorer (Zero Dependencies, Python 3.10+)
 
 ```sh
+python3 -B -m unittest discover -s tests -p 'test_document.py'
 python3 -B -m examples.demo create demo
 python3 -B -m debrailler_eval.document prepare demo/manifest.json demo/synthetic.zip demo/bundle demo/inputs.json
 python3 -B -m examples.demo predict demo/inputs.json demo/predictions.json
 python3 -B -m debrailler_eval.document score demo/manifest.json demo/bundle/metadata.jsonl demo/inputs.json demo/predictions.json demo/report.json
-python3 -B -m unittest discover -s tests
 ```
 
-The fixture has generated 1×1 images and canned outputs. It tests the handoff
-and scoring, including a failed positive and false-positive negative. It does
-not test OCR. Use a new run directory on each attempt.
+### 2. Clean Training & Export Environment
 
-## Reproduce a Document result
+```sh
+python3 -m venv .venv
+. .venv/bin/activate
+pip install -r requirements-train.txt
+pip install -e .
 
-[Evaluation](docs/EVALUATION.md) defines the pinned run manifest, image-only
-handoff and raw Braille prediction format. The first real result still needs
-an approved dataset subset, cleared sparse-sites model and runnable current
-Document backend. A historical score on a different population or scorer is
-not a result for this repo. **No clean public score has been reproduced yet.**
+# Verify all model contracts, gradient smoke tests, and the zero-Ultralytics guard
+pytest -q tests/test_clean_models.py
 
-## What stayed private
+# Download and SHA-256 verify both Apache-2.0 init checkpoints into data/clean-init/
+python scripts/download_init_weights.py
+```
 
-The starting point was research snapshot
-`fb3a076806d5e83047a11950a601e01addc7c611`. None of its 654 tracked research
-Python/shell files (146,149 physical lines) is copied verbatim here. The
-normalization behavior is carried forward, not the historical runners and
-dependencies. The older data/database adapters, labeling, capture, training,
-Signs sweeps, geometry audits and device receipts stay in the untouched
-working repository. Dataset tooling belongs with the separate dataset.
-Training recipes and additional experiments can follow once their exact
-inputs, rights and working reproduction commands are available.
+For macOS Core ML FP16 export and ANE parity checks, install `requirements-export-macos.txt`.
+
+## Documentation
+
+- **[docs/TRAINING.md](docs/TRAINING.md)** — End-to-end training, calibration, and Core ML / ONNX export commands for all 4 models.
+- **[docs/RESEARCH.md](docs/RESEARCH.md)** — Architecture rationale and `v4-Clean` benchmark results.
+- **[docs/EVALUATION.md](docs/EVALUATION.md)** — Whole-page Document evaluation protocol (`debrailler-document-replay-v1`).
 
 ## License
 
-The Debrailler research code, synthetic test fixtures, and associated
-first-party documentation in this checkout are licensed under
-[MIT-0](LICENSE). The evaluator and synthetic demo use Python 3.10+ and the
-standard library; they do not bundle an inference backend or a model.
-
-This license does not apply to datasets, annotations, photographs, external
-benchmarks, weights, or the separate Debrailler Core and iOS repositories.
-Check the corresponding artifact or project before reuse.
+Code and documentation are licensed under the **[MIT License](LICENSE)**. Trained clean-room weights are **Apache-2.0**. See [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md).

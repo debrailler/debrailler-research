@@ -1,0 +1,17 @@
+[build-system]
+requires = ["setuptools>=68"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "debrailler-research"
+version = "0.2.0"
+description = "Clean-room Braille vision training, calibration, export, and whole-page evaluation."
+readme = "README.md"
+license = "MIT"
+requires-python = ">=3.10"
+
+[tool.setuptools.packages.find]
+include = ["debrailler_data*", "debrailler_train*", "debrailler_eval*"]
+
+[tool.setuptools.package-data]
+debrailler_data = ["reader-settings.json"]

@@ -41,6 +41,11 @@ def edits(ref: str, hyp: str) -> tuple[int, int, int]:
     return prev[-1][1:]
 
 
+def edit_distance(ref: str, hyp: str) -> int:
+    """Return Levenshtein edit distance (substitutions + deletions + insertions)."""
+    return sum(edits(ref, hyp))
+
+
 def quantile(values: list[float], q: float) -> float | None:
     """Linear interpolation at (n - 1) q (Hyndman–Fan type 7)."""
     if not values:

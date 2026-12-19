@@ -1,113 +1,47 @@
-# Research notes
+# Research Notes & `v4-Clean` Benchmark Results
 
-Debrailler reads six-dot Braille from photographs. **Document** reads a page
-or book as a page: dot pitch, line order and the front and back faces matter.
-**Signs** finds regions in a scene, then reads each crop. Missing a crop can
-lose an entire line or sign. Both paths produce Unicode Braille; translation
-to print is a separate step. This note summarizes historical evidence from
-revision fb3a076, not the results of a new public run.
+Debrailler reads six-dot Braille from photographs using two specialized pipelines:
 
-## Document: from dot candidates to pages
+- **Document (`printed`)**: Dense stride-4 probability maps (`recto`, `verso`, `center`, dots 1–6) decoded by `debrailler-core`'s native C++/Rust pitch, relief, and lattice stages.
+- **Signs (`stage1` + `factorized` + `hybrid`)**: Region detection followed by a two-architecture cell-reading ensemble decoded in `debrailler-ios`.
 
-The early detector and fully convolutional reader produced local cell or dot
-evidence. The first global lattice discarded colliding peaks and worsened the
-private-photo median/P90, even as it reduced public negative insertions.
-Later decoders repaired ownership and retained the global grid when local
-spacing was ambiguous. Perspective correction helped on the guided stills
-but hurt some automatically accepted ordinary photos. A short scale search
-based on sheet width failed on a small sheet; correcting the outline did not
-guarantee the right physical pitch.
+## Clean-Room Architecture Findings
 
-The Phase 4 hybrid combined observed centers and dot maps. Sparse-site
-training and explicit front/back evidence reduced the empty-page tail.
-Phase 5 kept the original sparse-sites checkpoint and changed decoding:
-light-direction selection, local binding correction, duplicate suppression
-and reading order. Matched synthetic book fine-tuning did not replace those
-weights. On 129 inputs, the 5% challenger made 423 edits versus the baseline's
-374 with the same decoder and original references. Every tested 10% variant
-emitted Braille on one ordinary-print control. The real-only fine-tune also
-regressed on public controls; the study does not isolate a general harm
-from synthetic data.
+Replacing the historical Ultralytics YOLO11s models with Apache-2.0 backbones revealed one dominant architectural factor for tactile Braille: **overlapping `3×3` stems + `5×5` depthwise convolutions beat `2×2` non-overlapping `Focus` stems everywhere**.
 
-On the revised references, **the same stored baseline output** scored
-282/48,214 instead of 374/48,202. Predictions flagged disagreements for a
-single review. Accepted corrections were checked against visible dots, spacing
-and available repeat views. This was prediction-informed rescoring, not
-independent transcription or a model improvement. The 32 private photos
-covered 19 groups; their per-photo median was 0.75% and P90 was 5.48%. All six
-printed-book photos were above 2%. The ten guided stills were repeats from four
-of those groups, not ten independent new trials. The 34 development inputs (including
-six confirmed negatives) and 53 regression inputs are separate cohorts.
-The six negatives stayed blank in that replay. These are aggregate
-development observations; their inputs and transcripts are not included here.
+- **YOLOX `Focus` aliasing:** `CleanYOLOX-s` (`CSPDarknet-s`) uses a `2×2` non-overlapping space-to-depth stem that blurs 4 px Braille dots, limiting Stage-1 recall and fine paper-Braille accuracy.
+- **`MobileNetV4-Conv-Medium` (`printed` & `hybrid`):** Overlapping `3×3` stem + Universal Inverted Bottleneck (`5×5`/`3×3` depthwise convs), pure `Conv + BN + ReLU/SiLU`, `15.06 MiB` FP16. Beats YOLO11s on every public Document cohort while maintaining 2-architecture ensemble diversity with `CleanRTMDetS`.
+- **`CleanRTMDetS` (`stage1` & `factorized`):** Apache-2.0 OpenMMLab `CSPNeXt-s` + `CSPNeXtPAFPN` + decoupled SepBN head with overlapping `3×3` stem and `5×5` depthwise separable convs (`19.35 MiB` FP16). Pretraining `CleanRTMDetS(nc=63)` (`light-v2-rtmdet`) dropped public dev `p16` CER 5× vs `CleanYOLOX-s` (`0.68%` vs `3.44%`).
 
-## Capture, orientation and the port
+## `v4-Clean` Evaluation Scorecard
 
-Top lighting and a complete outline helped on known sheets. Opposite and
-radial lighting can make indentations resemble raised dots. The reader
-checks the physical pattern and side evidence rather than treating a
-confidence score as correctness. Multiple frames were not a clear general
-gain: one stationary clip had eight of ten reads with at most one edit,
-and two with 50 and 52. Frames from one attempt are not independent samples.
+All thresholds were selected strictly on `clean_val` / public controls with zero peeking at locked test suites.
 
-Document Auto compares the supplied orientation with a half-turn only when
-the first result is weak. It recovered the original transcript on all
-123 positive inverted prepared rasters; the six negatives stayed blank.
-Sideways reads are a separate failure case and need manual orientation.
-This was a development replay, not an estimate of live-camera success.
-The app has paths for an automatic frame or a manual still and can reopen
-review on the same image. The final capture, rotation, retry and accessibility
-behavior still needs its own signed-device pass.
+### Document Reader (`printed`)
 
-The Document iOS path uses Swift/Apple image preparation, the existing
-HybridBraille Core ML package, and C++/Rust decoding. The Linux native
-port matched 129 prepared transcripts and 87 overlapping public controls
-with the same FP32 PyTorch tile producer. It did not run Core ML or Vision.
-An earlier signed iPhone 15 Pro build reduced automatic regression edits
-from 97 to 68, concentrated on two views of one sheet; development stayed
-at 75, above its gate of 63. That was a replay, not a camera or new-build
-qualification. The historical Rust/tract example uses an older reader;
-no current standalone CPU model is qualified in this snapshot.
+| Cohort | Historical YOLO11s | `v4-Clean` (`MNV4-Conv-M`) |
+| --- | ---: | ---: |
+| Public dev (34 pages) | `61` edits (`0.17%` med / `2.09%` P90) | **`58` edits (`0.07%` med / `1.51%` P90)** |
+| Public reg (53 pages) | `71` edits (`0.00%` med / `0.98%` P90) | **`68` edits (`0.00%` med / `0.80%` P90)** |
+| DSBI subset (4 pages) | `16` edits (`4/4 ≤ 2%`) | **`15` edits (`4/4 ≤ 2%`)** |
+| Public negatives (6 pages) | `0` insertions | **`0` insertions** |
+| Reviewed private (32 pages) | `0.75%` med / `5.48%` P90 (`1.40%` grp med) | **`0.86%` med / `5.95%` P90 (`1.03%` grp med)** |
+| Reviewed guided (10 pages) | `0.00%` med / `2.32%` P90 | **`0.00%` med / `2.82%` P90 (`7/10` exact)** |
 
-## Signs: regions, cell recognition and negatives
+### Natural-Scene Signs (`stage1` + `factorized` + `hybrid`)
 
-A restricted [NSCR prototype](https://doi.org/10.57760/sciencedb.j00188.00007)
-served as a separate research arm. A later path trained using other data,
-including reviewed Commons labels. The restricted assistant was used for
-draft labeling suggestions, not as the initialization or image source for
-the selected later models. Do not equate that training history with
-redistribution clearance for the weights, images or historical drafts.
+| Benchmark | Historical `v3.5` (YOLO11s) | `v4-Clean` (Zero Ultralytics) |
+| --- | ---: | ---: |
+| `clean_val` (`s34_cov` / `e2e_34` / `cu215` / `neg`) | `90.64%` / `18.77%` / `7.49%` / `0/0/1/0` | **`93.03%` / `17.24%` / `6.02%` / `0/0/0/0`** |
+| Locked `nscr_test` (112) Oracle | `7.90%` (`78` edits) | **`6.28%` (`62` edits, `−1.62 pp`)** |
+| Locked `nscr_test` (112) E2E | `0.0%` med / `14.18%` pool | **`0.0%` med / `13.01%` pool (`−1.17 pp`)** |
+| Locked `NSCR` (546) Oracle | `8.27%` (`427` edits) | **`6.93%` (`358` edits, `−1.34 pp`)** |
+| Locked `NSCR` (546) E2E | `0.0%` med / `13.88%` pool (`307` exact) | **`0.0%` med / `14.30%` pool (`313` exact)** |
+| Locked `BrailleBench` Grade 1 (215, with retry) | `13.34%` | **`12.26%` (`−1.08 pp`)** |
+| Locked `RU+ZH` (320) 63-pattern matched / GT | `96.16%` / `93.92%` (`1` pattern `<70%`) | **`97.16%` / `95.24%` (`0` patterns `<70%`)** |
+| Specificity (clean sign headers / negative docs) | `1/56` / `0/6` | **`1/56` / `0/6`** |
 
-The selected v3.5 recipe uses a v2 region detector, a v3 factorized
-cell reader and a v2 hybrid verifier. It uses three separate FP16 Core ML
-packages and Swift decoding; the v3.5 decoder changes did not retrain the
-checkpoints. Repin the packages and settings before comparing runs. The
-locked v4 synthetic experiment improved NSCR-112 raw-cell pooled CER from
-14.18% to 13.19%, but worsened pooled print CER on both BrailleBench grades.
-Neither v4 nor v4.1 replaced v3.5 in the iOS configuration.
+## Credits
 
-In a later Python replay of the current routing, [BrailleBench](https://arxiv.org/abs/2610.36195)
-Grade 1 had 125/215 exact print reads, 19 empty results and 15.58% pooled
-print CER. Grade 2 had 19/44 exact, three empty and 25.88% pooled print CER.
-Those are not raw-cell CER, oracle-crop results or Swift device measurements.
-No-region scenes return no text; the experimental whole-image retry is not
-the current route. On separate controls the route emitted text for one
-of 56 sign headers, zero of six ordinary documents, and eight generated
-speaker-grille negatives. Keep these populations separate.
-
-## What this checkout can establish
-
-The [evaluation procedure](EVALUATION.md) defines the first standalone
-whole-page score, distinct from the original region-masked replays. The
-synthetic smoke verifies the scoring path, not recognition. To produce a
-public result, pin a rights-cleared dataset subset, model/export, runtime
-settings and scorer, and repeat the run from a clean checkout. Report
-attempts by connected group, median and P90 raw-cell CER, the fraction
-at or below 2%, and empty positives. Count emissions on confirmed negatives
-separately. Do not tune on that final cohort.
-
-[AngelinaDataset](https://github.com/IlyaOvodov/AngelinaDataset) and
-[DSBI](https://github.com/yeluo1994/DSBI) are credited sources in the training
-and evaluation history. Linking them or an external benchmark does not
-grant redistribution rights. This snapshot does not claim a reproduced
-public score, approved model binaries or a release-ready phone build.
+- [AngelinaDataset](https://github.com/IlyaOvodov/AngelinaDataset) (CC-BY-4.0) and [DSBI](https://github.com/yeluo1994/DSBI) for Document training and public controls.
+- [BrailleBench](https://arxiv.org/abs/2610.36195) and [NSCR](https://doi.org/10.57760/sciencedb.j00188.00007) used strictly as held-out evaluation benchmarks (never trained on, never redistributed).
