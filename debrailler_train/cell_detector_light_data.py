@@ -29,15 +29,15 @@ from PIL import Image, ImageFilter
 
 from debrailler_data.cell_detector import _targets, tile_origins, tile_targets
 from debrailler_eval.cell_detector_light import DIHEDRAL, flip_boxes, flip_pixels, remap_pattern
-import json
+from .cell_detector_scale_data import ScaleTileStream, resize_page
 
 BATCH_SIZE = 4
 SEED = 20261110
 
 
-def _encoded(value) -> str:
-    return json.dumps(value, sort_keys=True, separators=(',', ':'))
-from .cell_detector_scale_data import ScaleTileStream, resize_page
+def _encoded(value) -> bytes:
+    return (json.dumps(value, sort_keys=True, ensure_ascii=False, indent=2, allow_nan=False) + "\n").encode()
+
 
 TILE = 1024
 AUGMENTATION = {'geometric_probability': .5, 'rotate_degrees': 10., 'perspective': .05,

@@ -5,6 +5,7 @@ from __future__ import annotations
 import ast
 import hashlib
 import json
+import os
 import sys
 from pathlib import Path
 
@@ -19,7 +20,7 @@ from debrailler_train.clean_yolox import CleanYOLOX
 from debrailler_train.losses import bits_loss, focal_heatmap_loss
 
 ROOT = Path(__file__).resolve().parents[1]
-CLEAN_INIT = ROOT / "data/clean-init"
+CLEAN_INIT = Path(os.environ.get("DEBRAILLER_INIT_DIR", ROOT / "data/clean-init"))
 
 
 def _assert_zero_ultralytics() -> None:

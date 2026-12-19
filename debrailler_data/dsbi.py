@@ -75,12 +75,12 @@ def to_original(points: np.ndarray, m: np.ndarray) -> np.ndarray:
     return (points - m[:, 2]) @ np.linalg.inv(m[:, :2]).T
 
 
-def split_lists() -> dict[str, str]:
+def split_lists(root: Path = DSBI) -> dict[str, str]:
     """name (path relative to DSBI/data without .jpg) -> train | val | test."""
     out = {}
     for split in ("train", "test"):
         names = [ln.strip().replace("\\", "/")[: -len(".jpg")]
-                 for ln in (DSBI / f"{split}.txt").read_text().splitlines() if ln.strip()]
+                 for ln in (root / f"{split}.txt").read_text().splitlines() if ln.strip()]
         if split == "train":
             by_book: dict[str, list[str]] = {}
             for n in names:
@@ -98,15 +98,15 @@ def _natural(s: str):
     return [int(t) if t.isdigit() else t for t in re.split(r"(\d+)", s)]
 
 
-def load(name: str, split: str) -> Annotation:
-    img = DSBI / "data" / f"{name}.jpg"
+def load(name: str, split: str, *, root: Path = DSBI) -> Annotation:
+    img = root / "data" / f"{name}.jpg"
     w, h = image_size(img)
     cells: list[Cell] = []
     dots: list[Dot] = []
     recto_slots, recto_lines, recto_idx = [], [], []
     scale = None
     for side in ("recto", "verso"):
-        parsed = parse_side(DSBI / "data" / f"{name}+{side}.txt")
+        parsed = parse_side(root / "data" / f"{name}+{side}.txt")
         if parsed is None or not parsed[3]:
             continue
         angle, xs, ys, grid_cells = parsed
@@ -136,19 +136,19 @@ def load(name: str, split: str) -> Annotation:
             scale = {
                 "dot_pitch": round(float(np.median(np.concatenate(
                     [xs_a[1::2] - xs_a[0::2], np.diff(ys_a.reshape(-1, 3), axis=1).ravel()]))), 2),
-                "cell_pitch": round(float(np.median(np.diff(xs_a[0::2]))), 2),
+                "cell_pitch": round(float(np.median(np.diff(xs_a[0::2]))), 2) if len(xs) > 2 else None,
                 "line_pitch": round(float(np.median(np.diff(ys_a[0::3]))), 2) if len(ys) > 3 else None,
             }
     recto = [cells[i] for i in recto_idx]
     lines = lines_from_slots(recto, recto_slots, recto_lines)
     return Annotation(
-        id=f"dsbi/{name}", image=str(img.relative_to(ROOT)), image_size=(w, h), source="dsbi",
+        id=f"dsbi/{name}", image=str(img.relative_to(ROOT) if img.is_relative_to(ROOT) else img.resolve()), image_size=(w, h), source="dsbi",
         split=split, lang="zh", kind="scan", writing="printed", geometry_labelled=True,
         verso_labelled=True, cells=cells, dots=dots, lines=lines, scale=scale,
         meta={"has_recto": bool(recto)},
     )
 
 
-def load_all():
-    for name, split in sorted(split_lists().items(), key=lambda kv: _natural(kv[0])):
-        yield load(name, split)
+def load_all(root: Path = DSBI):
+    for name, split in sorted(split_lists(root).items(), key=lambda kv: _natural(kv[0])):
+        yield load(name, split, root=root)

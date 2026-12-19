@@ -1,16 +1,9 @@
-"""Clean-room Step 1A: Braille cell-detector pretrain (`clean-light-v1`, nc=63).
-
-Trains `CleanYOLOX(nc=63)` initialized from Apache-2.0 COCO `yolox_s.pth` on the
-exact audited 176-page public Angelina (170) + DSBI (6) roster with `LightTileStream`
-(scale + geometric + dihedral + photometric augmentation), 10,000 updates, BF16,
-TF32 off, and zero `ultralytics` imports.
-"""
+"""Pretrain a 63-pattern cell detector on augmented public page tiles."""
 
 from __future__ import annotations
 
 import argparse
 import copy
-import hashlib
 import json
 import math
 import os
@@ -31,8 +24,9 @@ from debrailler_train.cell_page import Detection, assemble_page, remap_detection
 from debrailler_train.clean_loss import AnchorFreeDetectionLoss
 from debrailler_train.clean_rtmdet import RTMDET_S_COCO_SHA256, CleanRTMDetS
 from debrailler_train.clean_yolox import YOLOX_S_COCO_SHA256, CleanYOLOX
+from debrailler_train.hybrid_data import load_manifest_roster, sha
 
-DEFAULT_OUT = ROOT / "data/clean-retrain/light-v1"
+DEFAULT_OUT = ROOT / "data/clean-retrain/light-v2-rtmdet"
 DEFAULT_COCO = ROOT / "data/clean-init/yolox_s.pth"
 DEFAULT_RTMDET_COCO = ROOT / "data/clean-init/rtmdet_s_8xb32-300e_coco.pth"
 DEFAULT_MANIFEST = ROOT / "data/public-pages/manifest.json"
@@ -44,22 +38,16 @@ def _assert_zero_ultralytics() -> None:
         raise RuntimeError(f"Forbidden Ultralytics modules imported: {loaded}")
 
 
-def _sha256(path: Path) -> str:
-    with path.open("rb") as f:
-        return hashlib.file_digest(f, "sha256").hexdigest()
-
-
 def _load_pages_from_manifest(manifest_path: Path, split: str = "train"):
-    data = json.loads(manifest_path.read_text(encoding="utf-8"))
-    rows = data.get("splits", {}).get(split) if isinstance(data, dict) else data
-    if rows is None and isinstance(data, dict):
-        rows = data.get(split) or data.get("training") or []
+    rows, _ = load_manifest_roster(manifest_path, split)
     pages = []
     for row in rows:
-        ann_p = Path(row["annotation"]) if Path(row["annotation"]).is_absolute() else ROOT / row["annotation"]
-        img_p = Path(row["image"]) if Path(row["image"]).is_absolute() else ROOT / row["image"]
-        ann = Annotation.load(ann_p)
-        rgb = np.asarray(load_image(img_p, "RGB"), dtype=np.uint8).copy()
+        ann = Annotation.load(ROOT / row["annotation"])
+        if (ann.id, ann.source, ann.image_path().resolve()) != (
+            row["id"], row["source"], (ROOT / row["image"]).resolve()
+        ):
+            raise ValueError(f"Unpaired annotation {ann.id}")
+        rgb = np.asarray(load_image(ann.image_path(), "RGB"), dtype=np.uint8).copy()
         pages.append({"pixels": rgb, "targets": build_targets(ann)})
     return rows, pages
 
@@ -82,7 +70,7 @@ def _atomic_json(path: Path, obj: Any) -> None:
 
 
 def filter_cell_output(output: torch.Tensor, confidence: float = 0.25, iou: float = 0.5) -> torch.Tensor:
-    """Decode [67, A] CleanYOLOX(nc=63) output to [N, 6] (x1, y1, x2, y2, score, pattern 1..63)."""
+    """Decode [67, A] detector output to [N, 6] (x1, y1, x2, y2, score, pattern 1..63)."""
     if output.ndim != 2 or output.shape[0] != 67 or not torch.isfinite(output).all():
         raise ValueError(f"Invalid nc=63 detector output shape {tuple(output.shape)}")
     score, cls = output[4:].max(0)
@@ -98,7 +86,7 @@ def filter_cell_output(output: torch.Tensor, confidence: float = 0.25, iou: floa
 
 @torch.inference_mode()
 def predict_page_clean(
-    model: CleanYOLOX,
+    model: torch.nn.Module,
     pixels: np.ndarray,
     *,
     image_name: str,
@@ -143,9 +131,10 @@ def evaluate_public_p16(
     *,
     use_ema: bool = True,
     device: str = "cuda",
-    split_role: str = "development",
+    manifest: Path = DEFAULT_MANIFEST,
+    split: str = "val",
 ) -> dict[str, Any]:
-    """Evaluate `clean-light-v1` on public pitch-normalized (p16) pages (zero Ultralytics)."""
+    """Evaluate `clean-light` on public pitch-normalized (p16) pages (zero Ultralytics)."""
     from PIL import Image
 
     from debrailler_eval.metrics import edit_distance, normalize
@@ -155,7 +144,8 @@ def evaluate_public_p16(
     torch.backends.cudnn.allow_tf32 = False
 
     ckpt = torch.load(checkpoint, map_location="cpu", weights_only=True)
-    sd = ckpt["ema"] if (use_ema and "ema" in ckpt) else ckpt.get("model", ckpt)
+    use_ema = use_ema and "ema" in ckpt
+    sd = ckpt["ema"] if use_ema else ckpt.get("model", ckpt)
     if ckpt.get("arch") == "clean_rtmdet_s" or "backbone.stem.0.conv.weight" in sd:
         model: Any = CleanRTMDetS(nc=63, reg_max=int(ckpt.get("reg_max", 16)))
     else:
@@ -163,8 +153,7 @@ def evaluate_public_p16(
     model.load_state_dict(sd, strict=True)
     model.to(device).eval()
 
-    proto = json.loads(LIGHT_PROTOCOL.read_text())
-    rows = [r for r in proto["public"] if r["role"] == split_role]
+    rows, _ = load_manifest_roster(manifest, split)
 
     total_edits = 0
     total_ref = 0
@@ -187,8 +176,8 @@ def evaluate_public_p16(
             else:
                 pixels = np.asarray(img).copy()
         pred = predict_page_clean(model, pixels, image_name=row["image"], page_id=row["id"])
-        pred_text = normalize(pred.lines)
-        ref_text = normalize(ann.lines)
+        pred_text = normalize("\n".join(pred.lines))
+        ref_text = normalize("\n".join(ann.lines))
         if is_neg:
             neg_pages += 1
             ins = len(pred_text.replace("\n", "").replace(" ", ""))
@@ -207,7 +196,7 @@ def evaluate_public_p16(
     return {
         "checkpoint": str(checkpoint),
         "weights": "ema" if use_ema else "model",
-        "role": split_role,
+        "split": split,
         "pages": len(rows),
         "positive_pages": pos_pages,
         "empty_positive_pages": empty_pos,
@@ -234,6 +223,8 @@ def train(args: argparse.Namespace) -> dict[str, Any]:
     torch.manual_seed(args.seed)
     torch.cuda.manual_seed_all(args.seed)
 
+    if min(args.steps, args.batch_size, args.workers, args.save_every) < 1:
+        raise ValueError("Steps, batch size, workers and save interval must be positive")
     out_dir: Path = args.output
     out_dir.mkdir(parents=True, exist_ok=True)
     ckpt_path = out_dir / "checkpoint.pt"
@@ -266,7 +257,8 @@ def train(args: argparse.Namespace) -> dict[str, Any]:
         f"params={sum(p.numel() for p in model.parameters()):,}",
         flush=True,
     )
-    model = model.to("cuda")
+    use_cuda = args.device.startswith("cuda")
+    model = model.to(args.device)
     ema = copy.deepcopy(model).eval().requires_grad_(False)
 
     optimizer = torch.optim.AdamW(
@@ -283,7 +275,7 @@ def train(args: argparse.Namespace) -> dict[str, Any]:
         return 0.1 + 0.9 * 0.5 * (1.0 + math.cos(math.pi * progress))
 
     scheduler = torch.optim.lr_scheduler.LambdaLR(optimizer, lr_factor)
-    loss_fn = AnchorFreeDetectionLoss(model).to("cuda")
+    loss_fn = AnchorFreeDetectionLoss(model).to(args.device)
 
     start_step = 0
     if args.resume and ckpt_path.exists():
@@ -293,7 +285,7 @@ def train(args: argparse.Namespace) -> dict[str, Any]:
         optimizer.load_state_dict(state["optimizer"])
         scheduler.load_state_dict(state["scheduler"])
         start_step = int(state["step"])
-        print(f"[clean-light-v1] Resumed from step {start_step}/{args.steps}", flush=True)
+        print(f"[clean-light] Resumed from step {start_step}/{args.steps}", flush=True)
     elif not args.resume and (out_dir / "final.pt").exists():
         raise FileExistsError(f"{out_dir / 'final.pt'} already exists; pass --resume or use a new --output")
 
@@ -312,10 +304,12 @@ def train(args: argparse.Namespace) -> dict[str, Any]:
             "weight_decay": args.weight_decay,
             "warmup_steps": args.warmup_steps,
             "seed": args.seed,
-            "precision": "bf16",
+            "precision": "bf16" if use_cuda else "fp32",
+            "manifest_sha256": sha(args.manifest),
+            "split": args.split,
             "tf32": False,
             "torch": torch.__version__,
-            "gpu": torch.cuda.get_device_name(0),
+            "gpu": torch.cuda.get_device_name(args.device) if use_cuda else None,
         },
     )
 
@@ -329,9 +323,9 @@ def train(args: argparse.Namespace) -> dict[str, Any]:
         with journal_path.open("a") as log:
             for step in range(start_step, args.steps):
                 tick = time.monotonic()
-                batch, _ = fetch.batch(step, "cuda")
+                batch, _ = fetch.batch(step, args.device)
                 optimizer.zero_grad(set_to_none=True)
-                with torch.autocast("cuda", dtype=torch.bfloat16):
+                with torch.autocast("cuda", dtype=torch.bfloat16, enabled=use_cuda):
                     preds = model(batch["img"])
                     components, _ = loss_fn(preds, batch)
                     loss = components.sum()
@@ -396,28 +390,30 @@ def train(args: argparse.Namespace) -> dict[str, Any]:
         fetch.close()
 
     final_path = out_dir / "final.pt"
-    _atomic_save(
-        final_path,
-        {
-            "step": args.steps,
-            "arch": arch,
-            "nc": 63,
-            "reg_max": args.reg_max,
-            "init_sha256": init_sha,
-            "model": {k: v.cpu() for k, v in model.state_dict().items()},
-            "ema": {k: v.cpu() for k, v in ema.state_dict().items()},
-        },
-    )
+    raw_path = out_dir / "final_raw.pt"
+    payload = {
+        "step": args.steps,
+        "arch": arch,
+        "nc": 63,
+        "reg_max": args.reg_max,
+        "init_sha256": init_sha,
+        "model": {k: v.cpu() for k, v in model.state_dict().items()},
+    }
+    # The Stage 2 transfer loader prefers EMA when present. Keep the raw file separate.
+    _atomic_save(raw_path, payload)
+    _atomic_save(final_path, {**payload, "ema": {k: v.cpu() for k, v in ema.state_dict().items()}})
     summary = {
         "step": args.steps,
         "checkpoint": str(final_path),
-        "checkpoint_sha256": _sha256(final_path),
+        "checkpoint_sha256": sha(final_path),
+        "raw_checkpoint": str(raw_path),
+        "raw_checkpoint_sha256": sha(raw_path),
         "elapsed_seconds": round(time.monotonic() - t0, 2),
         "last_250_mean_loss": round(sum(running_losses[-250:]) / max(1, len(running_losses[-250:])), 5),
     }
     _atomic_json(out_dir / "run-final.json", summary)
     _assert_zero_ultralytics()
-    print(f"[clean-light-v1] DONE: {json.dumps(summary)}", flush=True)
+    print(f"[clean-light] DONE: {json.dumps(summary)}", flush=True)
     return summary
 
 
@@ -438,20 +434,21 @@ def main() -> None:
     cli.add_argument("--workers", type=int, default=10)
     cli.add_argument("--save-every", type=int, default=1000)
     cli.add_argument("--resume", action="store_true")
+    cli.add_argument("--device", default="cuda")
+    cli.add_argument("--eval-split", help="Optionally evaluate EMA and raw weights on this manifest split")
     cli.add_argument("--eval-only", type=Path, default=None)
     args = cli.parse_args()
 
-    if args.eval_only is not None:
+    checkpoint = args.eval_only or Path(train(args)["checkpoint"])
+    if args.eval_only or args.eval_split:
         for use_ema in (True, False):
-            res = evaluate_public_p16(args.eval_only, use_ema=use_ema, split_role="development")
+            res = evaluate_public_p16(
+                checkpoint, manifest=args.manifest, use_ema=use_ema,
+                device=args.device, split=args.eval_split or "val",
+            )
             print(json.dumps(res), flush=True)
-        return
-
-    summary = train(args)
-    final_path = Path(summary["checkpoint"])
-    for use_ema in (True, False):
-        res = evaluate_public_p16(final_path, use_ema=use_ema, split_role="development")
-        print(f"[eval dev {'ema' if use_ema else 'raw'}] {json.dumps(res)}", flush=True)
+            if res["weights"] == "model":
+                break
 
 
 if __name__ == "__main__":

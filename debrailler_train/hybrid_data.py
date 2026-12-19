@@ -1,4 +1,4 @@
-"""Connected-group audit and RGB crops for the nine dense hybrid targets."""
+"""Manifest loading and RGB crops for the nine dense hybrid targets."""
 
 import hashlib
 import json
@@ -26,8 +26,11 @@ BOOK_SOURCE = "synth_book_v5"
 
 
 def sha(path):
+    digest = hashlib.sha256()
     with Path(path).open("rb") as stream:
-        return hashlib.file_digest(stream, "sha256").hexdigest()
+        for chunk in iter(lambda: stream.read(1 << 20), b""):
+            digest.update(chunk)
+    return digest.hexdigest()
 
 
 def load_manifest_roster(manifest_path, split="train"):
@@ -35,9 +38,16 @@ def load_manifest_roster(manifest_path, split="train"):
     data = json.loads(Path(manifest_path).read_text(encoding="utf-8"))
     rows = data.get("splits", {}).get(split) if isinstance(data, dict) else data
     if rows is None and isinstance(data, dict):
-        rows = data.get(split) or data.get("training") or data.get("rows") or []
+        rows = data.get(split)
+        if rows is None and split == "train":
+            rows = data.get("training") or data.get("rows")
     if not rows:
         raise ValueError(f"No rows found for split={split!r} in {manifest_path}")
+    for row in rows:
+        for key in ("image", "annotation"):
+            expected = row.get(key + "_sha256")
+            if expected and sha(ROOT / row[key]) != expected:
+                raise ValueError(f"Changed {key} for {row['id']}")
     return rows, Counter(r.get("source", "unknown") for r in rows)
 
 

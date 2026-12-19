@@ -18,4 +18,5 @@ No third-party images or model binaries are bundled in this repository:
 
 - **Angelina Braille Images Dataset** — Ilya G. Ovodov, [CC-BY-4.0](https://github.com/IlyaOvodov/AngelinaDataset)
 - **Double-Sided Braille Image Dataset (DSBI)** — Renqiang Li, Hong Liu, Xiangdong Wang, Yueliang Qian (ICT, CAS), [GitHub](https://github.com/yeluo1994/DSBI)
-- **Natural-Scene Signs Corpus** — Audited CC-BY-4.0 Roboflow datasets and Wikimedia Commons (CC0 / PD / CC-BY / CC-BY-SA) via [`debrailler-dataset`](https://github.com/debrailler/debrailler-dataset)
+- **Signs training inputs** — Roboflow and Wikimedia Commons images and labels via [debrailler-dataset](https://github.com/debrailler/debrailler-dataset). Permissions vary by image. The dataset release includes individual credits in `CREDITS.md`.
+  - Christophe Moustier, [DSC 4050-MR-Braille.jpg](https://commons.wikimedia.org/wiki/File:DSC_4050-MR-Braille.jpg), Wikimedia Commons. Attribution-only permission.

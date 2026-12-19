@@ -6,12 +6,9 @@ natural scenes, merges same-line fragments, and pads crops safely for Stage 2.
 
 from __future__ import annotations
 
-import hashlib
-import os
 import random
 from dataclasses import asdict, dataclass
 from pathlib import Path
-from types import SimpleNamespace
 from typing import Any
 
 import cv2
@@ -68,7 +65,7 @@ def make_region_model(
     state = None
     sd = None
     if checkpoint is not None:
-        state = torch.load(checkpoint, map_location="cpu", weights_only=False)
+        state = torch.load(checkpoint, map_location="cpu", weights_only=True)
         sd = state.get("ema") or state.get("model") or state
 
     use_rtmdet = (

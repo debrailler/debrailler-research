@@ -2,7 +2,7 @@
 
 Guarantees identical data splits, simulated Stage-1 crop jitter, exact symmetry
 permutations (H-flip: 1<->4,2<->5,3<->6; V-flip: 1<->3,4<->6), and hard-negative
-crops across all Stage-2 arms (3.0 yolo63, 3A factorized YOLO, 3B HybridReader).
+crops for the factorized and hybrid readers.
 """
 
 from __future__ import annotations
@@ -15,7 +15,7 @@ import cv2
 import numpy as np
 
 from debrailler_data.annotation import ROOT, load_image
-from debrailler_data.braille_cells import horizontal_flip, mask_to_class_id, vertical_flip
+from debrailler_data.braille_cells import horizontal_flip, vertical_flip
 
 
 @dataclass
@@ -35,8 +35,6 @@ def load_clean_book_replay_entries(
     entries: list[SceneEntry] = []
     for item in manifest.get("clean_book_replay", []):
         ann_p = ROOT / item["annotation"]
-        if not ann_p.exists():
-            continue
         ann = json.loads(ann_p.read_text(encoding="utf-8"))
         raw_cells = ann.get("cells", [])
         if single_sided_only and any(c.get("side") == "verso" for c in raw_cells):
@@ -90,6 +88,7 @@ def load_stage2_corpus(
     split: str,
     *,
     extra_neg_scene_ids: set[str] | None = None,
+    load_negatives: bool = True,
 ) -> tuple[list[SceneEntry], list[np.ndarray]]:
     """Preload training scenes (with all native cell boxes) and hard-negative images into RAM."""
     train_ids = manifest["splits"][split]
@@ -120,6 +119,9 @@ def load_stage2_corpus(
                     segments=segs,
                 )
             )
+
+    if not load_negatives:
+        return entries, []
 
     neg_imgs: list[np.ndarray] = []
     for item in manifest.get("negatives", {}).get("neg_train_sign_crops", []):
@@ -478,8 +480,3 @@ def augment_stage2_crop(
 
 def mask_to_bitvec(mask: int) -> list[float]:
     return [float((mask >> i) & 1) for i in range(6)]
-
-
-def nscr_id_from_mask_zero_indexed(mask: int) -> int:
-    """Return 0..62 class index for 63-class Braille detector."""
-    return int(mask_to_class_id(mask)) - 1

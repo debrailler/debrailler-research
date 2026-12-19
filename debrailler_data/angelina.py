@@ -145,8 +145,8 @@ def _cell_pitch(gaps: np.ndarray, box_w: float) -> float:
     return float(np.median(near if len(near) else gaps))
 
 
-def load(group: str, rel: str, split: str) -> Annotation:
-    img = ANGELINA / group / rel
+def load(group: str, rel: str, split: str, *, root: Path = ANGELINA) -> Annotation:
+    img = root / group / rel
     w, h = image_size(img)
     rows = read_csv(img.with_suffix(".csv"))
     cells: list[Cell] = []
@@ -182,7 +182,7 @@ def load(group: str, rel: str, split: str) -> Annotation:
                  "line_pitch": round(float(np.median(np.diff(line_y))), 2) if len(line_y) > 1 else None}
     writing = {"books": "printed", "not_braille": "printed"}.get(group, "unknown")
     return Annotation(
-        id=f"angelina/{group}/{rel[: -len('.jpg')]}", image=str(img.relative_to(ROOT)), image_size=(w, h),
+        id=f"angelina/{group}/{rel[: -len('.jpg')]}", image=str(img.relative_to(ROOT) if img.is_relative_to(ROOT) else img.resolve()), image_size=(w, h),
         source="angelina", split=split, lang="none" if group == "not_braille" else image_lang(img.with_suffix(".json")),
         kind="photo", writing=writing, geometry_labelled=True, verso_labelled=False,
         cells=cells, dots=dots, lines=lines, scale=scale,
@@ -190,15 +190,15 @@ def load(group: str, rel: str, split: str) -> Annotation:
     )
 
 
-def entries():
+def entries(root: Path = ANGELINA):
     """(group, path relative to the group dir, split) for every listed image."""
     for group, lists in LISTS.items():
         for split, fname in lists.items():
-            for ln in (ANGELINA / group / fname).read_text().splitlines():
+            for ln in (root / group / fname).read_text().splitlines():
                 if ln.strip():
                     yield group, ln.strip().replace("\\", "/"), split
 
 
-def load_all():
-    for group, rel, split in entries():
-        yield load(group, rel, split)
+def load_all(root: Path = ANGELINA):
+    for group, rel, split in entries(root):
+        yield load(group, rel, split, root=root)

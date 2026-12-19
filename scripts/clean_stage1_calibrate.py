@@ -1,9 +1,4 @@
-"""Phase 2 clean-val calibration for clean-room Stage 1 (`CleanYOLOX-s`, nc=1).
-
-Zero Ultralytics imports, strictly zero peeking at NSCR or BrailleBench.
-Sweeps `(conf_thr, fallback_conf_thr)` with protected `ms1280` fallback on
-`data/natural-scene-clean/manifest_v2.json` and writes `s1_selected.json`.
-"""
+"""Calibrate Stage 1 on the Signs validation roster in manifest_v2.json."""
 
 from __future__ import annotations
 
@@ -17,6 +12,7 @@ from typing import Any
 import torch
 
 from debrailler_data.annotation import ROOT
+from debrailler_eval.clean_val import CleanValBundle
 from debrailler_eval.natural_region import (
     complete_dense_paragraph_boxes,
     evaluate_stage1,
@@ -24,9 +20,6 @@ from debrailler_eval.natural_region import (
     merge_fragment_boxes,
     predict_regions_multiscale,
 )
-
-sys.path.insert(0, str(Path(__file__).resolve().parent))
-from clean_val_ablation import CleanValBundle  # noqa: E402
 
 
 def _assert_zero_ultralytics() -> None:
@@ -50,8 +43,7 @@ def calibrate_stage1(
     model = make_region_model(device=device, checkpoint=checkpoint).eval()
     _assert_zero_ultralytics()
 
-    # Run primary 960 and fallback 1280 raw passes once at low threshold (0.15) to make sweep fast & exact
-    # Actually call predict_regions_multiscale directly for exact parity on the small 35-scene clean_val set
+    # Rerun the conditional fallback at each operating point.
     grid = [
         (c, fb)
         for c in (0.20, 0.25, 0.30, 0.35, 0.40)
@@ -135,7 +127,7 @@ def calibrate_stage1(
         ),
     )
 
-    rel_ckpt = str(checkpoint.resolve().relative_to(ROOT.resolve())) if checkpoint.resolve().is_relative_to(ROOT.resolve()) else str(checkpoint)
+    rel_ckpt = str(checkpoint.resolve().relative_to(ROOT.resolve())) if checkpoint.resolve().is_relative_to(ROOT.resolve()) else str(checkpoint.resolve())
     ckpt_meta = torch.load(checkpoint, map_location="cpu", weights_only=True)
     arch_name = ckpt_meta.get("arch", "clean_yolox_s") if isinstance(ckpt_meta, dict) else "clean_yolox_s"
     selected = {

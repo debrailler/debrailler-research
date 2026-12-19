@@ -1,10 +1,4 @@
-"""Phase 3 Step 3C clean-val calibration for clean-room Stage-2 ensemble (`v4_clean`).
-
-Zero Ultralytics imports, strictly zero peeking at NSCR or BrailleBench.
-Keeps all `v3.5` geometric decoder constants frozen (`refine_columns`, `derotate`,
-`merge_adjacent_regions`, `complete_paragraphs`, `hyb_solo_thr=1.0`) and sweeps
-only the 5 Stage-2 probability/ensemble thresholds on `clean_val` (`manifest_v2.json`).
-"""
+"""Calibrate Stage 2 on the Signs validation roster in manifest_v2.json."""
 
 from __future__ import annotations
 
@@ -18,6 +12,7 @@ from typing import Any
 import torch
 
 from debrailler_data.annotation import ROOT
+from debrailler_eval.clean_val import CleanValBundle
 from debrailler_eval.natural_decode import (
     PredCell,
     decode_crop_cells,
@@ -34,13 +29,8 @@ from debrailler_eval.natural_region import (
     pad_region_box,
     predict_regions_multiscale,
 )
-from debrailler_train.natural_stage2_train import (
-    make_stage2_model,
-    predict_crop_cells_enhanced,
-)
-
-sys.path.insert(0, str(Path(__file__).resolve().parent))
-from clean_val_ablation import CleanValBundle  # noqa: E402
+from debrailler_eval.natural_stage2 import predict_crop_cells_enhanced
+from debrailler_train.natural_stage2_train import make_stage2_model
 
 
 def _assert_zero_ultralytics() -> None:
@@ -78,7 +68,7 @@ def calibrate_stage2(
     torch.backends.cudnn.allow_tf32 = False
 
     t0 = time.perf_counter()
-    bundle = CleanValBundle(manifest_path)
+    bundle = CleanValBundle(manifest_path, include_strips=True)
     s1_cfg = json.loads(s1_cfg_path.read_text())
     s1_model = make_region_model(device=device, checkpoint=ROOT / s1_cfg["checkpoint"]).eval()
 
@@ -121,7 +111,8 @@ def calibrate_stage2(
             rbs = complete_dense_paragraph_boxes(merge_fragment_boxes(rbs))
             neg_s1_crops[key][nid] = [pad_region_box(b, rgb.shape[1], rgb.shape[0]) for b in rbs]
     del s1_model
-    torch.cuda.empty_cache()
+    if device.startswith("cuda"):
+        torch.cuda.empty_cache()
 
     # 2. Precompute raw Stage-2 candidate cells at min_cand_thr=0.20 once (fast exact threshold sweep!)
     min_cand = 0.20
@@ -155,7 +146,7 @@ def calibrate_stage2(
         cu_cache.append((gt_text, _pred_raw(fact_model, "factorized", crop, min_cand), _pred_raw(hyb_model, "hybrid", crop, min_cand)))
 
     long_cache: list[tuple[str, list[PredCell], list[PredCell]]] = []
-    for _sid, crop, _cells, gt_text in bundle.long_strips:
+    for crop, gt_text in bundle.long_strips:
         long_cache.append((gt_text, _pred_raw(fact_model, "factorized", crop, min_cand), _pred_raw(hyb_model, "hybrid", crop, min_cand)))
 
     neg_cache: dict[str, dict[str, list[tuple[tuple[int, int, int, int], list[PredCell], list[PredCell]]]]] = {}
@@ -299,8 +290,8 @@ def calibrate_stage2(
         ),
     )
 
-    rel_fact = str(fact_ckpt.resolve().relative_to(ROOT.resolve())) if fact_ckpt.resolve().is_relative_to(ROOT.resolve()) else str(fact_ckpt)
-    rel_hyb = str(hyb_ckpt.resolve().relative_to(ROOT.resolve())) if hyb_ckpt.resolve().is_relative_to(ROOT.resolve()) else str(hyb_ckpt)
+    rel_fact = str(fact_ckpt.resolve().relative_to(ROOT.resolve())) if fact_ckpt.resolve().is_relative_to(ROOT.resolve()) else str(fact_ckpt.resolve())
+    rel_hyb = str(hyb_ckpt.resolve().relative_to(ROOT.resolve())) if hyb_ckpt.resolve().is_relative_to(ROOT.resolve()) else str(hyb_ckpt.resolve())
 
     cfg = {
         "version": "clean_v4_accurate",
@@ -343,7 +334,7 @@ def calibrate_stage2(
             "neg_doc6_zero": winner["neg"]["doc6"] == 0,
             "neg_total_le_1": winner["neg_total"] <= 1,
         },
-        "notes": "Clean-room v4 2-architecture log-odds ensemble: CleanYOLOX-s (CSPDarknet-s) factorized + CleanHybridReader (MobileNetV4-Conv-Medium) verifier. Zero Ultralytics lineage; calibrated strictly on clean_val (manifest_v2.json).",
+        "sweep": results,
     }
     out_json.parent.mkdir(parents=True, exist_ok=True)
     out_json.write_text(json.dumps(cfg, indent=2) + "\n")

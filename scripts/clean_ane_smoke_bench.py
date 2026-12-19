@@ -1,11 +1,4 @@
-"""Phase 0 macOS Apple Silicon ANE smoke benchmark for clean-room Core ML FP16 packages.
-
-Usage on Apple Silicon Mac:
-    python research/scripts/clean_ane_smoke_bench.py \
-        --smoke-dir data/clean-retrain/smoke-coreml \
-        --baseline-dir data/natural-scene-clean/v3_5/coreml \
-        --printed-baseline data/hybrid-phase4/sparse-sites/HybridBraille.mlpackage
-"""
+"""Benchmark exported Core ML packages on Apple Silicon with CPU_AND_NE."""
 
 from __future__ import annotations
 
@@ -109,11 +102,20 @@ def main() -> None:
         ),
     ]
 
+    # The export guide writes unsuffixed names. Keep the experimental packages above usable too.
+    for role, name, shapes in (
+        ("printed", "HybridBraille.mlpackage", [(1, 3, 1024, 1024)]),
+        ("stage1", "NaturalStage1.mlpackage", [(1, 3, 960, 960), (1, 3, 1280, 1280)]),
+        ("factorized", "NaturalStage2Factorized.mlpackage", [(1, 3, 256, 640)]),
+        ("hybrid", "NaturalStage2Hybrid.mlpackage", [(1, 3, 160, 512)]),
+    ):
+        baseline = args.printed_baseline if role == "printed" else (args.baseline_dir / name if args.baseline_dir else None)
+        targets.append((role, args.smoke_dir / name, shapes, baseline))
+
     baseline_cache: dict[tuple[Path, tuple[int, ...]], dict[str, Any]] = {}
     results: list[dict[str, Any]] = []
     for label, pkg, shapes, base_pkg in targets:
         if not pkg.exists():
-            print(f"[SKIP] missing {pkg}", flush=True)
             continue
         rows = _benchmark_package(pkg, shapes, warmup=args.warmup, runs=args.runs)
         for row in rows:
@@ -131,6 +133,8 @@ def main() -> None:
             results.append(row)
             print(json.dumps(row), flush=True)
 
+    if not results:
+        cli.error(f"No matching Core ML packages in {args.smoke_dir}")
     if args.json_out is not None:
         args.json_out.parent.mkdir(parents=True, exist_ok=True)
         args.json_out.write_text(json.dumps(results, indent=2) + "\n")

@@ -29,15 +29,14 @@ from debrailler_eval.natural_region import (
     RTMDET_S_INIT_PATH,
     RegionBox,
     evaluate_stage1,
-    letterbox_rgb,
     make_region_model,
     merge_fragment_boxes,
     pad_region_box,
     predict_regions,
 )
 
-DEFAULT_MANIFEST = ROOT / "data/natural-scene-poc/manifest.json"
-DEFAULT_OUT = ROOT / "data/natural-scene-poc/stage1"
+DEFAULT_MANIFEST = ROOT / "data/natural-scene-clean/manifest_v2.json"
+DEFAULT_OUT = ROOT / "data/clean-retrain/stage1"
 
 
 @dataclass(frozen=True)
@@ -751,7 +750,7 @@ def preflight_stage1(
     if not manifest_path.exists():
         raise FileNotFoundError(f"Stage-1 manifest not found: {manifest_path}")
     manifest = json.loads(manifest_path.read_text(encoding="utf-8"))
-    resolved_val_split = val_split or ("clean_val_wild" if split.startswith("clean_") else "nscr_val")
+    resolved_val_split = val_split or "clean_val_v2_wild"
     for name, sp in (("split", split), ("val_split", resolved_val_split)):
         ids = manifest.get("splits", {}).get(sp)
         if not ids:
@@ -886,11 +885,13 @@ def train_stage1(
     cooldown_epochs: int = 0,
     cooldown_synth_prob: float = 0.0,
     eval_every: int = 15,
-    arch: str = "legacy",
+    arch: str = "clean_rtmdet_s",
     coco_weights: Path | None = None,
     seed: int,
     device: str,
 ) -> dict:
+    if min(epochs, batch_size, eval_every) <= 0 or not 0 <= neg_prob < 1:
+        raise ValueError("Invalid training budget or negative probability")
     preflight = preflight_stage1(
         manifest_path=manifest_path,
         split=split,
@@ -1046,7 +1047,7 @@ def train_stage1(
         if loaded_u:
             raise RuntimeError(f"Forbidden Ultralytics import in clean Stage-1 run: {loaded_u}")
     else:
-        raise ValueError("Only clean-room Apache-2.0 Stage-1 training is supported (pass --clean).")
+        raise ValueError("Only clean-room Apache-2.0 Stage-1 training is supported (use --arch clean_rtmdet_s).")
 
     steps_per_epoch = max(1, math.ceil(n_pos_epoch / max(1, batch_size - 1)))
     total_steps = epochs * steps_per_epoch
@@ -1270,6 +1271,9 @@ def train_stage1(
         "copy_paste_prob": copy_paste_prob,
         "copy_paste_closeup_split": copy_paste_closeup_split,
         "copy_paste_pool_size": len(strip_pool),
+        "arch": arch,
+        "metal_aug": metal_aug,
+        "elevator_grid_prob": elevator_grid_prob,
         "synth_manifest": (
             str(synth_manifest_path.relative_to(ROOT))
             if (synth_manifest_path and synth_manifest_path.is_relative_to(ROOT))
@@ -1298,7 +1302,7 @@ def train_stage1(
 def main() -> None:
     ap = argparse.ArgumentParser(description=__doc__)
     ap.add_argument("--manifest", type=Path, default=DEFAULT_MANIFEST)
-    ap.add_argument("--split", default="clean_train")
+    ap.add_argument("--split", default="clean_train_v2_s1")
     ap.add_argument("--val-split", default=None)
     ap.add_argument("--out", type=Path, default=DEFAULT_OUT / "run_960")
     ap.add_argument("--imgsz", type=int, default=960)
@@ -1318,7 +1322,7 @@ def main() -> None:
     ap.add_argument("--cooldown-epochs", type=int, default=0)
     ap.add_argument("--cooldown-synth-prob", type=float, default=0.0)
     ap.add_argument("--eval-every", type=int, default=15)
-    ap.add_argument("--arch", choices=("legacy", "clean_yolox_s", "clean_mnv4", "clean_rtmdet_s"), default="legacy")
+    ap.add_argument("--arch", choices=("clean_yolox_s", "clean_mnv4", "clean_rtmdet_s"), default="clean_rtmdet_s")
     ap.add_argument("--coco-weights", type=Path, default=None)
     ap.add_argument("--preflight-only", action="store_true", help="Verify manifests, splits, and synth pools then exit")
     ap.add_argument("--seed", type=int, default=20261128)

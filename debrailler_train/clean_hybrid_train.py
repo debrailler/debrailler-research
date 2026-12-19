@@ -1,10 +1,4 @@
-"""Clean-room Step 1B: Train `printed` (`CleanHybridReader`) with zero Ultralytics imports.
-
-Mirrors `hybrid_train.py` faithfully (same audited 182-page public roster,
-`HybridCrops`, `focal_heatmap_loss + 2 * bits_loss`, differential AdamW LR,
-cosine decay, BF16, TF32 off, EMA) while replacing `HybridReader` with
-Apache-2.0 `CleanHybridReader` (`cspdarknet_s` or `mobilenetv4_conv_medium`).
-"""
+"""Train the printed reader or average its checkpoints."""
 
 from __future__ import annotations
 
@@ -102,7 +96,7 @@ def train(args: argparse.Namespace) -> dict[str, Any]:
 
     rates = (args.lr, args.lr) if args.lr else (1e-4, 3e-4)
     revised = args.recipe != "original"
-    rows, audit = load_manifest_roster(args.manifest, split=args.split)
+    rows, sources = load_manifest_roster(args.manifest, split=args.split)
     pages = [Page.load(r) for r in rows]
 
     out_dir: Path = args.output
@@ -140,7 +134,8 @@ def train(args: argparse.Namespace) -> dict[str, Any]:
     elif args.init is not None:
         print(f"[clean-hybrid] Initialized {args.backbone} from {args.init}", flush=True)
 
-    model = model.cuda().to(memory_format=torch.channels_last)
+    use_cuda = args.device.startswith("cuda")
+    model = model.to(args.device, memory_format=torch.channels_last)
     ema = copy.deepcopy(model).eval().requires_grad_(False)
 
     old_params = [v for n, v in model.named_parameters() if not n.startswith("head.")]
@@ -148,7 +143,7 @@ def train(args: argparse.Namespace) -> dict[str, Any]:
         [{"params": old_params}, {"params": model.head.parameters()}],
         lr=rates[1],
         weight_decay=0.001,
-        fused=True,
+        fused=use_cuda,
     )
 
     protocol = {
@@ -164,10 +159,12 @@ def train(args: argparse.Namespace) -> dict[str, Any]:
         "init_sha256": sha(args.warm_start) if args.warm_start else (sha(args.init) if args.init else None),
         "manifest": str(args.manifest),
         "manifest_sha256": sha(args.manifest),
-        "dsbi_audit": dict(audit),
+        "split": args.split,
+        "sources": dict(sources),
+        "schedule": preflight,
         "torch": torch.__version__,
-        "gpu": torch.cuda.get_device_name(0),
-        "precision": "bf16",
+        "gpu": torch.cuda.get_device_name(args.device) if use_cuda else None,
+        "precision": "bf16" if use_cuda else "fp32",
         "params": sum(v.numel() for v in model.parameters()),
     }
     _atomic_json(out_dir / "protocol.json", protocol)
@@ -186,7 +183,7 @@ def train(args: argparse.Namespace) -> dict[str, Any]:
         dataset,
         batch_size=args.batch,
         num_workers=args.workers,
-        pin_memory=True,
+        pin_memory=use_cuda,
         multiprocessing_context="fork" if args.workers else None,
     )
     batches = iter(loader)
@@ -208,9 +205,9 @@ def train(args: argparse.Namespace) -> dict[str, Any]:
             for group, lr in zip(opt.param_groups, rates, strict=True):
                 group["lr"] = lr * mult
             *samples, _indices = next(batches)
-            rgb, heat, mask, bits, bm = [v.cuda(non_blocking=True) for v in samples]
+            rgb, heat, mask, bits, bm = [v.to(args.device, non_blocking=use_cuda) for v in samples]
             opt.zero_grad(set_to_none=True)
-            with torch.autocast("cuda", dtype=torch.bfloat16):
+            with torch.autocast("cuda", dtype=torch.bfloat16, enabled=use_cuda):
                 logits = model(rgb.contiguous(memory_format=torch.channels_last).float() / 255.0)
             heats = focal_heatmap_loss(logits[:, :3], heat, mask)
             bit = bits_loss(logits[:, 3:], bits, bm)
@@ -271,6 +268,7 @@ def main() -> None:
     cli.add_argument("--batch", type=int, default=12)
     cli.add_argument("--crop", type=int, default=320)
     cli.add_argument("--lr", type=float, default=None)
+    cli.add_argument("--device", default="cuda")
     cli.add_argument("--workers", type=int, default=6)
     cli.add_argument("--seed", type=int, default=20261121)
     cli.add_argument("--resume", action="store_true")
