@@ -1,5 +1,7 @@
 # Paired reader comparisons
 
+For the two single-page ChatGPT examples on the website, see [How we ran the ChatGPT comparison](CHATGPT_COMPARISON.md).
+
 These are descriptive local replays on positive images. None is an independent generalization test. A reader gets a copy of the same EXIF-oriented RGB pixels for each ID. Its output is scored once against the same normalized reference. No per-image choices, exclusions, external inference or selection by score. The [runner](../scripts/compare_readers.py) checks the ordered IDs, groups, source bytes and normalized references before inference. Assets stay outside Git.
 
 **Scoring.** Use [Research edit distance](../debrailler_eval/metrics.py) on each image. Pooled CER = 100 × total edits / total reference characters. Exact counts images with zero edits. A no-read is empty after normalization, including a failed call. It costs the full reference length in deletions. Failed calls are also counted separately. Missing data, changed inputs or broken setup invalidate a run. No application-level retry. Do not compare CER across tasks or grades.
