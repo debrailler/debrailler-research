@@ -8,7 +8,6 @@ import json
 import math
 import os
 import random
-import sys
 import time
 from collections import Counter
 from pathlib import Path
@@ -20,16 +19,11 @@ import torch
 from torch.utils.data import DataLoader, Subset
 
 from debrailler_data.annotation import ROOT
+from debrailler_train import assert_no_ultralytics
 from debrailler_train.clean_hybrid import SUPPORTED_BACKBONES, CleanHybridReader
 from debrailler_train.hybrid_data import HybridCrops, Page, load_manifest_roster, sha
 from debrailler_train.hybrid_synth import check_schedule, draw_kind
 from debrailler_train.losses import bits_loss, focal_heatmap_loss
-
-
-def _assert_zero_ultralytics() -> None:
-    loaded = [m for m in sys.modules if m == "ultralytics" or m.startswith("ultralytics.")]
-    if loaded:
-        raise RuntimeError(f"Forbidden Ultralytics modules imported: {loaded}")
 
 
 def _save(path: Path, state: Any) -> None:
@@ -48,7 +42,7 @@ def _atomic_json(path: Path, obj: Any) -> None:
 
 def average_checkpoints(paths: list[Path], output: Path, *, backbone: str) -> dict[str, Any]:
     """Uniformly average state dicts (matching `tail-blend` and `sparse-trained/average.pt`)."""
-    _assert_zero_ultralytics()
+    assert_no_ultralytics()
     if len(paths) < 2:
         raise ValueError("Need at least two checkpoints to average")
     states = []
@@ -56,6 +50,7 @@ def average_checkpoints(paths: list[Path], output: Path, *, backbone: str) -> di
         raw = torch.load(p, map_location="cpu", weights_only=True)
         sd = raw.get("ema") or raw.get("state_dict") or raw.get("model") or raw
         states.append(sd)
+    assert_no_ultralytics()
     keys = list(states[0].keys())
     if any(list(sd.keys()) != keys for sd in states[1:]):
         raise ValueError("Checkpoint state dict keys differ")
@@ -79,7 +74,7 @@ def average_checkpoints(paths: list[Path], output: Path, *, backbone: str) -> di
 
 
 def train(args: argparse.Namespace) -> dict[str, Any]:
-    _assert_zero_ultralytics()
+    assert_no_ultralytics()
     torch.set_num_threads(1)
     cv2.setNumThreads(0)
     torch.backends.cudnn.benchmark = False
@@ -178,6 +173,7 @@ def train(args: argparse.Namespace) -> dict[str, Any]:
         start_epoch = int(st["epoch"])
         print(f"[clean-hybrid] Resumed at epoch {start_epoch}/{args.epochs}", flush=True)
 
+    assert_no_ultralytics()
     dataset = Subset(data, range(start_epoch * data.steps * args.batch, len(data)))
     loader = DataLoader(
         dataset,
@@ -245,7 +241,7 @@ def train(args: argparse.Namespace) -> dict[str, Any]:
             )
 
     final_ckpt = out_dir / f"ema-{args.epochs:03d}.pt"
-    _assert_zero_ultralytics()
+    assert_no_ultralytics()
     return {
         "backbone": args.backbone,
         "recipe": args.recipe,

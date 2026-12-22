@@ -7,7 +7,6 @@ import copy
 import json
 import math
 import random
-import sys
 import time
 from collections import Counter
 from pathlib import Path
@@ -35,6 +34,7 @@ from debrailler_eval.natural_region import (
     predict_regions,
 )
 from debrailler_eval.natural_stage2 import ARM_GEOMETRY, predict_crop_cells_enhanced
+from debrailler_train import assert_no_ultralytics
 from debrailler_train.clean_hybrid import CleanHybridReader
 from debrailler_train.clean_loss import CleanFactorizedDetectionLoss
 from debrailler_train.clean_rtmdet import CleanRTMDetS
@@ -369,6 +369,7 @@ def _update_ema(ema: torch.nn.Module, model: torch.nn.Module, decay: float) -> N
 
 
 def train_stage2(args: argparse.Namespace) -> dict:
+    assert_no_ultralytics()
     preflight = preflight_stage2(args)
     manifest = json.loads(args.manifest.read_text())
     out_dir = args.out
@@ -414,8 +415,7 @@ def train_stage2(args: argparse.Namespace) -> dict:
     validation = _validation_data(args, manifest)
     model = make_stage2_model(arm, device=device, seed=seed, init_weights=args.init_weights)
     ema = copy.deepcopy(model).eval().requires_grad_(False)
-    if "ultralytics" in sys.modules:
-        raise RuntimeError("Unexpected Ultralytics import")
+    assert_no_ultralytics()
     factorized = arm == "factorized"
     if factorized:
         criterion = CleanFactorizedDetectionLoss(model, bit_weight=2.0).to(device)

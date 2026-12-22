@@ -4,7 +4,6 @@ from __future__ import annotations
 
 import argparse
 import json
-import sys
 import time
 from pathlib import Path
 from typing import Any
@@ -30,13 +29,8 @@ from debrailler_eval.natural_region import (
     predict_regions_multiscale,
 )
 from debrailler_eval.natural_stage2 import predict_crop_cells_enhanced
+from debrailler_train import assert_no_ultralytics
 from debrailler_train.natural_stage2_train import make_stage2_model
-
-
-def _assert_zero_ultralytics() -> None:
-    loaded = [m for m in sys.modules if m == "ultralytics" or m.startswith("ultralytics.")]
-    if loaded:
-        raise RuntimeError(f"Forbidden Ultralytics modules imported: {loaded}")
 
 
 def _pred_raw(model, arm: str, rgb, cand_thr: float) -> list[PredCell]:
@@ -63,7 +57,7 @@ def calibrate_stage2(
     out_json: Path,
     device: str = "cuda",
 ) -> dict[str, Any]:
-    _assert_zero_ultralytics()
+    assert_no_ultralytics()
     torch.backends.cuda.matmul.allow_tf32 = False
     torch.backends.cudnn.allow_tf32 = False
 
@@ -118,7 +112,7 @@ def calibrate_stage2(
     min_cand = 0.20
     fact_model = make_stage2_model("factorized", device=device, checkpoint=fact_ckpt).eval()
     hyb_model = make_stage2_model("hybrid", device=device, checkpoint=hyb_ckpt).eval()
-    _assert_zero_ultralytics()
+    assert_no_ultralytics()
 
     print("[cal-s2] Caching raw factorized + hybrid candidates on clean_val...", flush=True)
     e2e_cache: dict[str, list[tuple[tuple[int, int, int, int], list[PredCell], list[PredCell]]]] = {}
@@ -338,7 +332,7 @@ def calibrate_stage2(
     }
     out_json.parent.mkdir(parents=True, exist_ok=True)
     out_json.write_text(json.dumps(cfg, indent=2) + "\n")
-    _assert_zero_ultralytics()
+    assert_no_ultralytics()
     return cfg
 
 
