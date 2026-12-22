@@ -13,8 +13,8 @@
   "readers": {
     "document": {
       "label": "Debrailler v4-Clean",
-      "version": "v0.2.0-rc.1",
-      "source": "https://github.com/debrailler/debrailler-core/tree/d8072f760b6164c53efbedc10bb7870cceac5e8e",
+      "version": "Orientation fix 3394eb3 for reproduction, v0.2.0-rc.1 weights (d8072f7)",
+      "source": "https://github.com/debrailler/debrailler-core/tree/3394eb3fcdb7877d5f4038d8d6632a50dde91beb",
       "runtime": "C++/Rust Core, OpenCV 5.1.0, OpenCV DNN 5.0.0 CPU FP32",
       "weights": "HybridBraille.onnx",
       "weight_sha256": "706056f5301763fa6a493074f62414b1112cd8e65b1023c945516cf137b03cd2"
