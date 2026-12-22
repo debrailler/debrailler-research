@@ -1,4 +1,4 @@
-"""Render the README tables from the aggregate for the website."""
+"""Validate paired results and render the measured slices in the aggregate."""
 
 import json
 from pathlib import Path
@@ -7,23 +7,39 @@ from pathlib import Path
 def table(data, key):
     indexed = {s["id"]: s for s in data["slices"]}
     s = indexed[key]
-    metric = "Pooled text CER" if s["normalization"] == "english" else "Pooled CER"
+    if s["status"] != "measured" or not s["rows"]:
+        raise ValueError(f"No measurements for {key}")
+    n, chars = s["n"], s["reference_characters"]
+    if type(n) is not int or type(chars) is not int or n <= 0 or chars < n:
+        raise ValueError(f"Expected nonempty references for {key}")
+    readers = {row["reader"] for row in s["rows"]}
+    if len(readers) < 2 or len(readers) != len(s["rows"]) or not readers <= data["readers"].keys():
+        raise ValueError(f"Expected distinct paired readers for {key}")
+    exposed = s.get("seen_by") or s.get("development_set_for")
+    if exposed and s["independent_holdout"]:
+        raise ValueError(f"Known exposure precludes an independent holdout for {key}")
+
+    metric = {"english": "Pooled text CER", "braille": "Pooled CER"}[s["normalization"]]
     lines = [
         f"| Reader | {metric} ↓ | Edits / chars | Exact | No read |",
         "| --- | ---: | ---: | ---: | ---: |",
     ]
-    if s["status"] != "measured" or not s["rows"]:
-        raise ValueError(f"No measurements for {key}")
+    counts = ("edits", "exact", "failed", "no_read")
+    if any(type(row[k]) is not int for row in s["rows"] for k in counts):
+        raise ValueError(f"Expected integer counts for {key}")
     best = min(row["edits"] for row in s["rows"])
     for row in s["rows"]:
-        n, edits, chars = s["n"], row["edits"], s["reference_characters"]
+        edits = row["edits"]
+        misses = n - row["exact"]
+        if edits < misses or (misses == 0 and edits != 0):
+            raise ValueError(f"Inconsistent edit count for {key}")
         if row["cer_pct"] != round(100 * edits / chars, 2):
             raise ValueError(f"Inconsistent pooled CER for {key}")
-        if not (0 <= row["failed"] <= row["no_read"] <= n - row["exact"] <= n):
+        if not (0 <= row["failed"] <= row["no_read"] <= misses <= n):
             raise ValueError(f"Inconsistent read counts for {key}")
         label = data["readers"][row["reader"]]["label"]
         rate = f"{row['cer_pct']:.2f}%"
-        if edits == best and not s.get("seen_by") and not s.get("supplementary"):
+        if edits == best and not exposed and not s.get("supplementary"):
             rate = f"**{rate}**"
         lines.append(f"| {label} | {rate} | {edits:,} / {chars:,} | "
                      f"{row['exact']} / {n} | {row['no_read']} / {n} |")
@@ -31,7 +47,19 @@ def table(data, key):
 
 
 def tables(data):
-    return [table(data, key) for key in ("documents", "signs", "english_scenes", "english_g1")]
+    result = []
+    seen = set()
+    for s in data["slices"]:
+        key = s["id"]
+        if key in seen:
+            raise ValueError(f"Duplicate slice {key}")
+        seen.add(key)
+        if s["status"] == "not_tested":
+            if s["n"] != 0 or s["rows"] != []:
+                raise ValueError(f"Unexpected measurements for {key}")
+            continue
+        result.append(table(data, key))
+    return result
 
 
 if __name__ == "__main__":
