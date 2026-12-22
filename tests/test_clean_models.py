@@ -12,6 +12,7 @@ from pathlib import Path
 import pytest
 import torch
 
+from debrailler_train import assert_no_ultralytics
 from debrailler_train.clean_export import build_export_module, expected_output_shape
 from debrailler_train.clean_hybrid import CleanHybridReader
 from debrailler_train.clean_loss import AnchorFreeDetectionLoss, CleanFactorizedDetectionLoss
@@ -23,9 +24,13 @@ ROOT = Path(__file__).resolve().parents[1]
 CLEAN_INIT = Path(os.environ.get("DEBRAILLER_INIT_DIR", ROOT / "data/clean-init"))
 
 
-def _assert_zero_ultralytics() -> None:
-    loaded = [m for m in sys.modules if m == "ultralytics" or m.startswith("ultralytics.")]
-    assert not loaded, f"Forbidden Ultralytics modules imported: {loaded}"
+@pytest.mark.parametrize("module", ["ultralytics", "ultralytics.models"])
+def test_ultralytics_guard(monkeypatch, module):
+    monkeypatch.setitem(sys.modules, "ultralytics_extra", object())
+    assert_no_ultralytics()
+    monkeypatch.setitem(sys.modules, module, object())
+    with pytest.raises(RuntimeError, match="Forbidden Ultralytics"):
+        assert_no_ultralytics()
 
 
 def test_zero_ultralytics_ast_repo_wide() -> None:
@@ -59,7 +64,7 @@ def test_zero_ultralytics_full_training_and_eval_stack() -> None:
     m_fact = ns2.make_stage2_model("factorized", pretrained=False, clean=True, backbone="clean_rtmdet_s")
     m_hyb = ns2.make_stage2_model("hybrid", pretrained=False, clean=True, backbone="mobilenetv4_conv_medium")
     assert m_s1 is not None and m_s1_yx is not None and m_fact is not None and m_hyb is not None
-    _assert_zero_ultralytics()
+    assert_no_ultralytics()
 
 
 @pytest.mark.parametrize(
@@ -83,7 +88,7 @@ def test_exact_tensor_contracts(
     assert torch.isfinite(y).all()
     probs = y if role in ("printed", "hybrid") else y[:, 4:, :]
     assert probs.min() >= 0.0 and probs.max() <= 1.0
-    _assert_zero_ultralytics()
+    assert_no_ultralytics()
 
 
 def test_stage1_torchscript_dynamic_960_and_1280() -> None:
@@ -99,7 +104,7 @@ def test_stage1_torchscript_dynamic_960_and_1280() -> None:
                 traced_out = traced(rgb)
                 assert tuple(eager_out.shape) == (1, 5, n_anchors)
                 torch.testing.assert_close(traced_out, eager_out)
-    _assert_zero_ultralytics()
+    assert_no_ultralytics()
 
 
 def test_clean_light_rtmdet_contract() -> None:
@@ -124,7 +129,7 @@ def test_clean_light_rtmdet_contract() -> None:
             )
         )
     assert torch.equal(y_chained, y_parallel)
-    _assert_zero_ultralytics()
+    assert_no_ultralytics()
 
 
 @pytest.mark.parametrize("backbone", ("mobilenetv4_conv_medium", "cspdarknet_s"))
@@ -135,7 +140,7 @@ def test_clean_hybrid_backbones_shapes(backbone: str) -> None:
         out_s2 = model(torch.zeros(1, 3, 160, 512))
     assert tuple(out_doc.shape) == (1, 9, 64, 64)
     assert tuple(out_s2.shape) == (1, 9, 40, 128)
-    _assert_zero_ultralytics()
+    assert_no_ultralytics()
 
 
 def test_manifest_and_offline_init_weights() -> None:
@@ -165,7 +170,7 @@ def test_manifest_and_offline_init_weights() -> None:
             expected_sha256=entry["sha256"],
         )
         assert tuple(hyb(torch.zeros(1, 3, 128, 128)).shape) == (1, 9, 32, 32)
-    _assert_zero_ultralytics()
+    assert_no_ultralytics()
 
 
 def test_gradient_smoke_stage1_and_light63() -> None:
@@ -210,7 +215,7 @@ def test_gradient_smoke_stage1_and_light63() -> None:
         opt63.step()
         losses63.append(float(loss.detach()))
     assert losses63[-1] < losses63[0], f"nc=63 loss did not decrease: {losses63}"
-    _assert_zero_ultralytics()
+    assert_no_ultralytics()
 
 
 def test_gradient_smoke_factorized() -> None:
@@ -238,7 +243,7 @@ def test_gradient_smoke_factorized() -> None:
         bit_losses.append(float(items["bit_loss"]))
     assert losses[-1] < losses[0], f"Factorized total loss did not decrease: {losses}"
     assert bit_losses[-1] < bit_losses[0], f"Factorized bit loss did not decrease: {bit_losses}"
-    _assert_zero_ultralytics()
+    assert_no_ultralytics()
 
 
 @pytest.mark.parametrize("backbone", ("mobilenetv4_conv_medium", "cspdarknet_s"))
@@ -265,4 +270,4 @@ def test_gradient_smoke_hybrid(backbone: str) -> None:
         opt.step()
         losses.append(float(loss.detach()))
     assert losses[-1] < losses[0], f"Hybrid ({backbone}) loss did not decrease: {losses}"
-    _assert_zero_ultralytics()
+    assert_no_ultralytics()

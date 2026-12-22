@@ -12,7 +12,6 @@ import copy
 import json
 import math
 import random
-import sys
 import time
 from dataclasses import dataclass
 from pathlib import Path
@@ -34,6 +33,7 @@ from debrailler_eval.natural_region import (
     pad_region_box,
     predict_regions,
 )
+from debrailler_train import assert_no_ultralytics
 
 DEFAULT_MANIFEST = ROOT / "data/natural-scene-clean/manifest_v2.json"
 DEFAULT_OUT = ROOT / "data/clean-retrain/stage1"
@@ -890,6 +890,7 @@ def train_stage1(
     seed: int,
     device: str,
 ) -> dict:
+    assert_no_ultralytics()
     if min(epochs, batch_size, eval_every) <= 0 or not 0 <= neg_prob < 1:
         raise ValueError("Invalid training budget or negative probability")
     preflight = preflight_stage1(
@@ -1043,9 +1044,7 @@ def train_stage1(
             )
         ema = copy.deepcopy(model).eval()
         criterion = AnchorFreeDetectionLoss(model).to(device)
-        loaded_u = [m for m in sys.modules if m == "ultralytics" or m.startswith("ultralytics.")]
-        if loaded_u:
-            raise RuntimeError(f"Forbidden Ultralytics import in clean Stage-1 run: {loaded_u}")
+        assert_no_ultralytics()
     else:
         raise ValueError("Only clean-room Apache-2.0 Stage-1 training is supported (use --arch clean_rtmdet_s).")
 

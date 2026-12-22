@@ -4,7 +4,6 @@ from __future__ import annotations
 
 import argparse
 import json
-import sys
 import time
 from pathlib import Path
 from typing import Any
@@ -20,12 +19,7 @@ from debrailler_eval.natural_region import (
     merge_fragment_boxes,
     predict_regions_multiscale,
 )
-
-
-def _assert_zero_ultralytics() -> None:
-    loaded = [m for m in sys.modules if m == "ultralytics" or m.startswith("ultralytics.")]
-    if loaded:
-        raise RuntimeError(f"Forbidden Ultralytics modules imported: {loaded}")
+from debrailler_train import assert_no_ultralytics
 
 
 def calibrate_stage1(
@@ -35,13 +29,13 @@ def calibrate_stage1(
     out_json: Path,
     device: str = "cuda",
 ) -> dict[str, Any]:
-    _assert_zero_ultralytics()
+    assert_no_ultralytics()
     torch.backends.cuda.matmul.allow_tf32 = False
     torch.backends.cudnn.allow_tf32 = False
 
     bundle = CleanValBundle(manifest_path)
     model = make_region_model(device=device, checkpoint=checkpoint).eval()
-    _assert_zero_ultralytics()
+    assert_no_ultralytics()
 
     # Rerun the conditional fallback at each operating point.
     grid = [
@@ -151,7 +145,7 @@ def calibrate_stage1(
     }
     out_json.parent.mkdir(parents=True, exist_ok=True)
     out_json.write_text(json.dumps(selected, indent=2) + "\n")
-    _assert_zero_ultralytics()
+    assert_no_ultralytics()
     return selected
 
 

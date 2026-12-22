@@ -8,7 +8,6 @@ import json
 import math
 import os
 import random
-import sys
 import time
 from pathlib import Path
 from typing import Any
@@ -19,6 +18,7 @@ from torchvision.ops import nms
 
 from debrailler_data.annotation import ROOT, Annotation, load_image
 from debrailler_data.cell_detector import build_targets, tile_origins
+from debrailler_train import assert_no_ultralytics
 from debrailler_train.cell_detector_light_data import LightTileStream, Prefetcher
 from debrailler_train.cell_page import Detection, assemble_page, remap_detections
 from debrailler_train.clean_loss import AnchorFreeDetectionLoss
@@ -30,12 +30,6 @@ DEFAULT_OUT = ROOT / "data/clean-retrain/light-v2-rtmdet"
 DEFAULT_COCO = ROOT / "data/clean-init/yolox_s.pth"
 DEFAULT_RTMDET_COCO = ROOT / "data/clean-init/rtmdet_s_8xb32-300e_coco.pth"
 DEFAULT_MANIFEST = ROOT / "data/public-pages/manifest.json"
-
-
-def _assert_zero_ultralytics() -> None:
-    loaded = [m for m in sys.modules if m == "ultralytics" or m.startswith("ultralytics.")]
-    if loaded:
-        raise RuntimeError(f"Forbidden Ultralytics modules imported: {loaded}")
 
 
 def _load_pages_from_manifest(manifest_path: Path, split: str = "train"):
@@ -139,7 +133,7 @@ def evaluate_public_p16(
 
     from debrailler_eval.metrics import edit_distance, normalize
 
-    _assert_zero_ultralytics()
+    assert_no_ultralytics()
     torch.backends.cuda.matmul.allow_tf32 = False
     torch.backends.cudnn.allow_tf32 = False
 
@@ -152,6 +146,7 @@ def evaluate_public_p16(
         model = CleanYOLOX(nc=63, reg_max=int(ckpt.get("reg_max", 16)))
     model.load_state_dict(sd, strict=True)
     model.to(device).eval()
+    assert_no_ultralytics()
 
     rows, _ = load_manifest_roster(manifest, split)
 
@@ -192,7 +187,7 @@ def evaluate_public_p16(
             total_edits += edit_distance(ref_text, pred_text)
             total_ref += len(ref_text)
 
-    _assert_zero_ultralytics()
+    assert_no_ultralytics()
     return {
         "checkpoint": str(checkpoint),
         "weights": "ema" if use_ema else "model",
@@ -211,7 +206,7 @@ def evaluate_public_p16(
 
 
 def train(args: argparse.Namespace) -> dict[str, Any]:
-    _assert_zero_ultralytics()
+    assert_no_ultralytics()
     torch.set_num_threads(1)
     torch.backends.cuda.matmul.allow_tf32 = False
     torch.backends.cudnn.allow_tf32 = False
@@ -289,6 +284,7 @@ def train(args: argparse.Namespace) -> dict[str, Any]:
     elif not args.resume and (out_dir / "final.pt").exists():
         raise FileExistsError(f"{out_dir / 'final.pt'} already exists; pass --resume or use a new --output")
 
+    assert_no_ultralytics()
     _atomic_json(
         out_dir / "protocol.json",
         {
@@ -412,7 +408,7 @@ def train(args: argparse.Namespace) -> dict[str, Any]:
         "last_250_mean_loss": round(sum(running_losses[-250:]) / max(1, len(running_losses[-250:])), 5),
     }
     _atomic_json(out_dir / "run-final.json", summary)
-    _assert_zero_ultralytics()
+    assert_no_ultralytics()
     print(f"[clean-light] DONE: {json.dumps(summary)}", flush=True)
     return summary
 

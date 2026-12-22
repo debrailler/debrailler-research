@@ -6,11 +6,11 @@ This repository contains the PyTorch models, trainers, Signs calibration, export
 
 ## Reader replays
 
-Both readers in each comparison saw identical images. The Document and Signs tables score six-dot Braille before translation, including normalized spaces and line breaks. **Pooled character error rate (CER)** is the number of edits divided by the number of reference characters. Lower is better. **Exact** counts images with no errors. **No read** counts blank outputs, which cost one deletion per reference character.
+These local replays use previously evaluated images. Both readers in each table saw the same inputs. The first two tables score six-dot Braille before translation, including normalized spaces and line breaks. The English tables score print text. **Pooled character error rate (CER)** is the number of edits divided by the number of reference characters. Lower is better. **Exact** counts images with no errors. **No read** counts blank outputs, which cost one deletion per reference character.
 
 ### Documents · seen by brailletools
 
-We ran both readers on all 50 AngelinaDataset test photos without perspective correction. References include word gaps and line breaks derived from cell boxes. Core includes the numeric-prefix orientation bigram fix (`orientationRetried` triggered on 2 of 50 photos). The [brailletools split manifest](https://github.com/brailletools/braille-training/blob/d648a4baefc568f3ddeafee81c0b393856287e12/eval/splits.json) marks all 50 photos as seen. This replay cannot establish generalization.
+We ran both readers on all 50 AngelinaDataset test photos without perspective correction. References include word gaps and line breaks derived from cell boxes. With the [numeric-prefix fix](docs/COMPARISON.md#versions-and-rerun), Core retried orientation on 2 of 50 photos. The [brailletools split manifest](https://github.com/brailletools/braille-training/blob/d648a4baefc568f3ddeafee81c0b393856287e12/eval/splits.json) marks all 50 photos as seen. This replay cannot establish generalization.
 
 | Reader | Pooled CER ↓ | Edits / chars | Exact | No read |
 | --- | ---: | ---: | ---: | ---: |
@@ -19,7 +19,7 @@ We ran both readers on all 50 AngelinaDataset test photos without perspective co
 
 ### Signs · six-dot Braille
 
-On all 112 NSCR test scenes, v4-Clean made 14 fewer edits than our private v3.5 reader (`13.01%` vs. `14.27%` CER; the separate DotNeuralNet YOLOv8m replay scored `39.21%` CER, `434 / 1,107` edits, `18 / 112` exact). Both readers located the Braille themselves. This set has been evaluated before. An [independent English test](docs/COMPARISON.md#independent-english-test) is still pending.
+On all 112 NSCR test scenes, v4-Clean made 14 fewer edits than our private v3.5 reader. Both located the Braille themselves. A [separate DotNeuralNet replay](docs/COMPARISON.md#signs--six-dot-braille) scored 39.21% CER, including one failed call. Some scenes also appear in published NSBD figures.
 
 | Reader | Pooled CER ↓ | Edits / chars | Exact | No read |
 | --- | ---: | ---: | ---: | ---: |
@@ -28,7 +28,7 @@ On all 112 NSCR test scenes, v4-Clean made 14 fewer edits than our private v3.5 
 
 ### Signs · NSCR English (shared Stage-1 crops)
 
-On all 36 clean uncontracted English and numeric full scenes in `nscr_test` (36 distinct groups), Debrailler’s 8.9M Stage-1 detector located the Braille regions and supplied identical padded crops to both Debrailler Stage 2 (`25.62M` total) and BrailleQwen-2B (`2.22B` total). All 40 Stage-1 crops were visually audited for zero printed-text leakage; 2 scenes included a Stage-1 false-positive box, one of which Debrailler Stage 2 rejected.
+We compared **English text** on the 36 uncontracted English and numeric scenes in `nscr_test` (36 groups). Debrailler’s detector supplied both readers with the same 40 padded crops. Visual review found no printed answers in the crops. Two scenes included a false detection, one of which Debrailler’s second stage rejected. An [independent English test](docs/COMPARISON.md#independent-english-test) is still pending.
 
 | Reader | Pooled text CER ↓ | Edits / chars | Exact | No read |
 | --- | ---: | ---: | ---: | ---: |
@@ -52,7 +52,7 @@ We scored **English text** on all 215 Grade 1 strips. Both readers received the 
 
 ---
 
-We ran these replays locally on Linux, using a CPU for documents and an RTX 5080 for the other runs. No exclusions within the declared slices, failed calls or external retries. [Protocol and reproduction](docs/COMPARISON.md) · [Aggregate JSON](docs/benchmarks.json)
+For the four tables, we ran the readers locally on Linux, using a CPU for documents and an RTX 5080 for the other tasks. We included every image in each declared slice, with no failed calls or external retries. [Protocol and reproduction](docs/COMPARISON.md) · [Aggregate JSON](docs/benchmarks.json)
 
 ## Models
 
